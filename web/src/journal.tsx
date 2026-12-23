@@ -10,9 +10,10 @@ const names: Record<string, string> = {
   user_created: 'Создан пользователь', user_updated: 'Изменён пользователь', user_blocked: 'Заблокирован', user_unblocked: 'Разблокирован', user_deleted: 'Удалён пользователь',
   article_created: 'Создана статья', article_submitted: 'Отправлена на модерацию', article_recalled: 'Отозвана с модерации', article_published: 'Опубликована статья', article_updated: 'Опубликована правка', article_rejected: 'Отклонена', article_unpublished: 'Снята с публикации', article_edit_discarded: 'Правка отменена',
   article_deleted: 'Статья в корзине', article_restored: 'Статья восстановлена', article_purged: 'Статья удалена навсегда', article_moved: 'Статья перемещена', article_author_changed: 'Сменён автор', article_exported: 'Выгружена статья',
+  tag_created: 'Создан тег', tag_renamed: 'Переименован тег', tag_promoted: 'Тег стал глобальным', tag_deleted: 'Удалён тег',
   file_uploaded: 'Загружен файл', file_removed: 'Удалён файл', file_downloaded: 'Скачан файл', comment_deleted: 'Удалён комментарий', report_exported: 'Выгружен отчёт', settings_changed: 'Изменены настройки', backup_created: 'Создана копия', backup_downloaded: 'Скачана копия', ai_request: 'Запрос к ИИ',
 }
-const groups: [string, string][] = [['', 'Все события'], ['login', 'Входы'], ['login_failed', 'Неудачные входы'], ['user_', 'Пользователи'], ['password_', 'Пароли'], ['totp_', '2FA'], ['unit_', 'Структура'], ['article_', 'Статьи'], ['article_rejected', 'Отклонения'], ['article_exported', 'Выгрузки статей'], ['file_', 'Файлы'], ['settings_', 'Настройки'], ['backup_', 'Резервные копии']]
+const groups: [string, string][] = [['', 'Все события'], ['login', 'Входы'], ['login_failed', 'Неудачные входы'], ['user_', 'Пользователи'], ['password_', 'Пароли'], ['totp_', '2FA'], ['unit_', 'Структура'], ['article_', 'Статьи'], ['article_rejected', 'Отклонения'], ['article_exported', 'Выгрузки статей'], ['tag_', 'Теги'], ['file_', 'Файлы'], ['settings_', 'Настройки'], ['backup_', 'Резервные копии']]
 
 interface AuditRow { id: number; at: number; actor: string; ip: string; action: string; object: string; object_id: number; details: string }
 interface ErrorRow { id: number; source: string; message: string; stack: string; place: string; user: string; request_id: string; count: number; first_at: number; last_at: number; resolved: boolean; note: string }

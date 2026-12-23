@@ -92,11 +92,11 @@ func (a *App) ts() int64 { return a.now().Unix() }
 
 func (a *App) bump() { a.version.Add(1) }
 
-// reloadOrg перечитывает структуру после любых правок подразделений, людей или политики модерации.
+// reloadOrg перечитывает структуру после любых правок подразделений, людей, тегов или политики модерации.
 func (a *App) reloadOrg() error {
 	a.orgMu.Lock()
 	defer a.orgMu.Unlock()
-	o := &org.Org{Units: map[int64]*org.Unit{}, Users: map[int64]*org.User{}, ReviewHeads: a.db.Setting("review_heads", "1") == "1"}
+	o := &org.Org{Units: map[int64]*org.Unit{}, Users: map[int64]*org.User{}, Tags: map[int64]*org.Tag{}, ReviewHeads: a.db.Setting("review_heads", "1") == "1"}
 	rows, err := a.db.Query(`SELECT id,coalesce(parent_id,0),kind,name,description,position FROM units`)
 	if err != nil {
 		return err
@@ -127,6 +127,21 @@ func (a *App) reloadOrg() error {
 		o.Users[u.ID] = u
 	}
 	if err := ur.Err(); err != nil {
+		return err
+	}
+	tr, err := a.db.Query(`SELECT id,coalesce(unit_id,0),name FROM tags`)
+	if err != nil {
+		return err
+	}
+	defer tr.Close()
+	for tr.Next() {
+		t := &org.Tag{}
+		if err := tr.Scan(&t.ID, &t.Unit, &t.Name); err != nil {
+			return err
+		}
+		o.Tags[t.ID] = t
+	}
+	if err := tr.Err(); err != nil {
 		return err
 	}
 	a.org.Store(o)

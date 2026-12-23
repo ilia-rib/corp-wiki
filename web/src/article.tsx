@@ -5,6 +5,7 @@ import { Avatar, Button, Empty, Field, Loading, Menu, MenuItem, Modal, StatusTag
 import { go, Link, useApp, useData, type Org } from './state'
 import { Content, scrollToId } from './content'
 import { MoveDialog } from './dialogs'
+import { Labels } from './tags'
 
 export function describeRules(rules: Rule[], org: Org): string {
   if (rules.some(r => r.subject === 'all')) return 'все сотрудники'
@@ -109,6 +110,7 @@ export function ArticlePage({ id, working }: { id: number; working: boolean }) {
       {a.status === 'published' && <span>{plural(a.views, 'просмотр', 'просмотра', 'просмотров')}</span>}
       {a.status !== 'published' && <StatusTag status={a.status} />}
       {a.deleted && <span className="tag tag-rejected">В корзине</span>}
+      <Labels ids={a.tags} />
     </div>
 
     {open && <div className={`banner banner-${open.state}`}>
@@ -158,7 +160,7 @@ function AuthorDialog({ a, onClose, onDone }: { a: Article; onClose: () => void;
 }
 
 const actionName: Record<string, string> = { submitted: 'отправил(а) на модерацию', recalled: 'отозвал(а) с модерации', published: 'опубликовал(а)', updated: 'опубликовал(а) правку', rejected: 'отклонил(а)', unpublished: 'снял(а) с публикации' }
-interface Revision { number: number; title: string; content: string; html: string; editor: string; at: number }
+interface Revision { number: number; title: string; content: string; html: string; tags: number[]; editor: string; at: number }
 
 function HistoryDialog({ a, onClose }: { a: Article; onClose: () => void }) {
   const { data } = useData<{ action: string; number: number; actor: string; comment: string; at: number; viewable: boolean }[]>(`/api/articles/${a.id}/history`)
@@ -166,7 +168,7 @@ function HistoryDialog({ a, onClose }: { a: Article; onClose: () => void }) {
   const ui = useUi()
   const open = (n: number) => void ui.run(async () => setV(await get<Revision>(`/api/articles/${a.id}/revisions/${n}`)))
   return <Modal wide title={v ? `Версия ${v.number} от ${dateTime(v.at)}` : 'История статьи'} onClose={onClose} footer={v && <Button onClick={() => setV(null)}>К списку</Button>}>
-    {v ? <><h2>{v.title}</h2><Content html={v.html} /></> : !data ? <Loading /> : data.length === 0 ? <p className="hint">Статью ещё не отправляли на модерацию.</p> :
+    {v ? <><h2>{v.title}</h2><Labels ids={v.tags} /><Content html={v.html} /></> : !data ? <Loading /> : data.length === 0 ? <p className="hint">Статью ещё не отправляли на модерацию.</p> :
       <ol className="history">{data.map((h, i) => <li key={i} className={`h-${h.action}`}><div><strong>{h.actor}</strong> {actionName[h.action]} версию {h.number}{h.viewable && <> · <button type="button" className="link" onClick={() => open(h.number)}>показать</button></>}<time>{dateTime(h.at)}</time></div>{h.comment && <blockquote>{h.comment}</blockquote>}</li>)}</ol>}
   </Modal>
 }
@@ -206,6 +208,8 @@ function Diff({ id }: { id: number }) {
         const p = describeRules(l.access[k], org), q = describeRules(w.access[k], org)
         if (p !== q) notes.push(`${n}: ${p} → ${q}`)
       }
+      const names = (ids: number[]) => ids.flatMap(t => org.tags.get(t)?.name ?? []).join(', ') || 'нет'
+      if (names(l.tags) !== names(w.tags)) notes.push(`Теги: ${names(l.tags)} → ${names(w.tags)}`)
       const had = new Set(l.attachments.map(f => f.id)), has = new Set(w.attachments.map(f => f.id))
       w.attachments.forEach(f => { if (!had.has(f.id)) notes.push(`Новый файл: ${f.name}`) })
       l.attachments.forEach(f => { if (!has.has(f.id)) notes.push(`Удаляется файл: ${f.name}`) })

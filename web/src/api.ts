@@ -9,9 +9,11 @@ export interface Person { id: number; name: string; short: string; role: Role; u
 export type Status = 'draft' | 'review' | 'rejected' | 'published'
 export interface TreeArticle {
   id: number; title: string; unit_id: number; section_user_id: number; parent_id: number; author_id: number
-  status: Status; unread: boolean; updated: boolean; favorite: boolean; pos: number
+  status: Status; unread: boolean; updated: boolean; favorite: boolean; pos: number; tags: number[]
 }
-export interface Tree { version: number; units: Unit[]; people: Person[]; articles: TreeArticle[] }
+/** unit_id 0 — глобальный тег. count — сколько доступных мне статей с ним опубликовано. */
+export interface Tag { id: number; name: string; unit_id: number; count: number; can_manage: boolean }
+export interface Tree { version: number; units: Unit[]; people: Person[]; articles: TreeArticle[]; tags: Tag[] }
 export interface Pulse { version: number; notifications: number; moderation?: number; errors?: number; elevated: boolean }
 export interface Rule { subject: 'all' | 'own' | 'heads' | 'unit' | 'user'; id: number }
 export interface Access { read: Rule[]; export: Rule[] }
@@ -23,12 +25,12 @@ export interface OpenRev { state: Status; number: number; editor: PersonRef; upd
 export interface Article {
   id: number; unit_id: number; unit_path: string; section_user_id: number; parent_id: number; author: PersonRef; status: Status
   created_at: number; published_at: number; updated_at: number; views: number; deleted: boolean; favorite: boolean; comments: number
-  can: Rights; working: boolean; title: string; html: string; toc: Heading[]; number: number; editor: PersonRef; access: Access
+  can: Rights; working: boolean; title: string; html: string; toc: Heading[]; number: number; editor: PersonRef; access: Access; tags: number[]
   attachments: Attachment[]; content?: string; lock?: number; open?: OpenRev; moderators?: string[]; approved_by?: PersonRef; approved_at?: number
 }
 export interface ListItem {
   id: number; title: string; status: Status; open_state: '' | Status; author_id: number; author: string; unit_id: number; unit: string
-  updated_at: number; published_at: number; comment: string; unread: boolean; snippet?: string
+  updated_at: number; published_at: number; comment: string; unread: boolean; tags: number[]; snippet?: string
 }
 export interface UserRow {
   id: number; login?: string; name: string; short: string; last: string; first: string; middle: string; role: Role; unit_id: number

@@ -82,7 +82,7 @@ export function TreePanel({ onClose }: { onClose: () => void }) {
     org.units.forEach(u => { if (u.name.toLowerCase().includes(text)) up(u.id) })
     org.people.forEach(p => { if (p.unit_id && p.name.toLowerCase().includes(text)) person(p) })
     org.articles.forEach(a => {
-      if (!a.title.toLowerCase().includes(text)) return
+      if (!a.title.toLowerCase().includes(text) && !a.tags.some(t => org.tags.get(t)?.name.toLowerCase().includes(text))) return
       for (let x: TreeArticle | undefined = a; x; x = org.articles.get(x.parent_id)) s.add(`a${x.id}`)
       const p = org.people.get(a.section_user_id)
       if (p) person(p)

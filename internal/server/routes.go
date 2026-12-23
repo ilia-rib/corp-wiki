@@ -53,6 +53,10 @@ func (a *App) Handler() http.Handler {
 	h("POST /api/users/{id}/active", member, (*Ctx).setActive)
 	h("DELETE /api/users/{id}", adminOnly, (*Ctx).deleteUser)
 
+	h("POST /api/tags", member, (*Ctx).createTag)
+	h("PATCH /api/tags/{id}", member, (*Ctx).updateTag)
+	h("DELETE /api/tags/{id}", member, (*Ctx).deleteTag)
+
 	h("GET /api/articles", member, (*Ctx).listArticles)
 	h("POST /api/articles", member, (*Ctx).createArticle)
 	h("GET /api/articles/{id}", member, (*Ctx).getArticle)

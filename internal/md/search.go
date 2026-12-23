@@ -1,6 +1,7 @@
 package md
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 
@@ -69,6 +70,17 @@ func Query(q string) string {
 		parts[i] = `"` + w.stem + `"*`
 	}
 	return strings.Join(parts, " AND ")
+}
+
+// Matches: все слова запроса начинают какие-то слова названия, формы слов не важны.
+func Matches(name, q string) bool {
+	have, want := words(name), words(q)
+	for _, w := range want {
+		if !slices.ContainsFunc(have, func(h word) bool { return strings.HasPrefix(h.stem, w.stem) }) {
+			return false
+		}
+	}
+	return len(want) > 0
 }
 
 // Snippet вырезает фрагмент вокруг первого совпадения; совпадения обрамлены \x01…\x02.

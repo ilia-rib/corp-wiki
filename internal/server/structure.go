@@ -593,17 +593,18 @@ func (c *Ctx) deleteUser() error {
 // ---- дерево ----
 
 type treeArticle struct {
-	ID       int64  `json:"id"`
-	Title    string `json:"title"`
-	Unit     int64  `json:"unit_id"`
-	Section  int64  `json:"section_user_id"`
-	Parent   int64  `json:"parent_id"`
-	Author   int64  `json:"author_id"`
-	Status   string `json:"status"`
-	Unread   bool   `json:"unread"`
-	Updated  bool   `json:"updated"`
-	Favorite bool   `json:"favorite"`
-	Pos      int64  `json:"pos"`
+	ID       int64   `json:"id"`
+	Title    string  `json:"title"`
+	Unit     int64   `json:"unit_id"`
+	Section  int64   `json:"section_user_id"`
+	Parent   int64   `json:"parent_id"`
+	Author   int64   `json:"author_id"`
+	Status   string  `json:"status"`
+	Unread   bool    `json:"unread"`
+	Updated  bool    `json:"updated"`
+	Favorite bool    `json:"favorite"`
+	Pos      int64   `json:"pos"`
+	Tags     []int64 `json:"tags"`
 }
 
 const unreadSQL = `(a.author_id<>%d AND a.published_at>%d AND r.rev_number IS NULL)`
@@ -630,7 +631,7 @@ func (c *Ctx) tree() error {
 		CASE WHEN a.live_rev_id IS NOT NULL THEN 'published' ELSE coalesce(o.state,'draft') END,
 		a.live_rev_id IS NOT NULL AND `+c.unread()+`,
 		a.live_rev_id IS NOT NULL AND r.rev_number IS NOT NULL AND r.rev_number<l.number,
-		f.user_id IS NOT NULL, a.position
+		f.user_id IS NOT NULL, a.position, coalesce(l.tags,o.tags,'[]')
 		FROM articles a LEFT JOIN revisions l ON l.id=a.live_rev_id LEFT JOIN revisions o ON o.article_id=a.id AND o.state<>'approved'
 		LEFT JOIN reads r ON r.article_id=a.id AND r.user_id=? LEFT JOIN favorites f ON f.article_id=a.id AND f.user_id=?
 		WHERE `+c.Org.ReadableSQL(c.U)+` OR (a.deleted_at IS NULL AND a.live_rev_id IS NULL AND a.author_id=?)
@@ -643,9 +644,11 @@ func (c *Ctx) tree() error {
 	byID := map[int64]*treeArticle{}
 	for rows.Next() {
 		t := &treeArticle{}
-		if err := rows.Scan(&t.ID, &t.Title, &t.Unit, &t.Section, &t.Parent, &t.Author, &t.Status, &t.Unread, &t.Updated, &t.Favorite, &t.Pos); err != nil {
+		var tags string
+		if err := rows.Scan(&t.ID, &t.Title, &t.Unit, &t.Section, &t.Parent, &t.Author, &t.Status, &t.Unread, &t.Updated, &t.Favorite, &t.Pos, &tags); err != nil {
 			return err
 		}
+		t.Tags = c.Org.VisibleTags(c.U, t.Unit, org.ParseTags(tags))
 		list = append(list, t)
 		byID[t.ID] = t
 	}
@@ -692,7 +695,11 @@ func (c *Ctx) tree() error {
 		}
 		return people[i].ID < people[j].ID
 	})
-	return c.JSON(map[string]any{"version": version, "units": units, "people": people, "articles": list})
+	tags, err := c.tagRows()
+	if err != nil {
+		return err
+	}
+	return c.JSON(map[string]any{"version": version, "units": units, "people": people, "articles": list, "tags": tags})
 }
 
 // pulse — лёгкий опрос раз в несколько секунд: номер версии и счётчики.

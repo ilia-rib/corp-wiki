@@ -96,6 +96,7 @@ func ParsePerms(s string) map[string]bool {
 type Org struct {
 	Units map[int64]*Unit
 	Users map[int64]*User
+	Tags  map[int64]*Tag
 	// ReviewHeads: статьи руководителя проходят модерацию вышестоящего руководителя.
 	ReviewHeads bool
 }

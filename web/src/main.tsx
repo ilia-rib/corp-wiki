@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BarChart3, Bell, BookOpenText, ClipboardCheck, FilePen, LogOut, Menu as MenuIcon, Moon, ScrollText, Search, Settings, Star, Sun, Trash2, UserRound, Users } from 'lucide-react'
+import { BarChart3, Bell, BookOpenText, ClipboardCheck, FilePen, LogOut, Menu as MenuIcon, Moon, ScrollText, Search, Settings, Star, Sun, Tags, Trash2, UserRound, Users } from 'lucide-react'
 import '@fontsource-variable/inter/wght.css'
 import '@fontsource-variable/inter/wght-italic.css'
 import './styles.css'
@@ -11,6 +11,7 @@ import { Avatar, Badge, Button, errorText, Field, Loading, Menu, MenuItem, Modal
 import { Login, Pending } from './login'
 import { TreePanel } from './tree'
 import { ArticlePage } from './article'
+import { TagsPage, tagsUrl } from './tags'
 import { Favorites, Home, Mine, Moderation, PersonPage, SearchPage, Trash, UnitPage, Unread } from './lists'
 
 const EditorPage = lazy(() => import('./editor').then(m => ({ default: m.EditorPage })))
@@ -19,6 +20,8 @@ const ReportsPage = lazy(() => import('./reports').then(m => ({ default: m.Repor
 const JournalPage = lazy(() => import('./journal').then(m => ({ default: m.JournalPage })))
 const SettingsPage = lazy(() => import('./settings').then(m => ({ default: m.SettingsPage })))
 const ProfilePage = lazy(() => import('./profile').then(m => ({ default: m.ProfilePage })))
+
+const tagsIn = (url: URL) => [...new Set((url.searchParams.get('tags') ?? '').split(',').map(Number).filter(n => Number.isInteger(n) && n > 0))]
 
 function Routes() {
   const loc = useLocation()
@@ -32,7 +35,8 @@ function Routes() {
     case 'a': if (n) return sub === 'edit' ? <EditorPage key={n} id={n} /> : <ArticlePage key={n + url.search} id={n} working={url.searchParams.get('view') === 'working'} />; break
     case 'unit': if (n) return <UnitPage key={n} id={n} />; break
     case 'person': if (n) return <PersonPage key={n} id={n} />; break
-    case 'search': return <SearchPage q={url.searchParams.get('q') ?? ''} />
+    case 'search': return <SearchPage q={url.searchParams.get('q') ?? ''} tags={tagsIn(url)} />
+    case 'tags': return <TagsPage />
     case 'mine': return <Mine />
     case 'unread': return <Unread />
     case 'favorites': return <Favorites />
@@ -107,6 +111,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       {item('/', <BookOpenText size={20} />, 'База')}
       {item('/mine', <FilePen size={20} />, 'Мои')}
       {item('/favorites', <Star size={20} />, 'Избранное')}
+      {item('/tags', <Tags size={20} />, 'Теги')}
       {boss && me.perms.includes('moderate') && item('/moderation', <ClipboardCheck size={20} />, 'Модерация', pulse.moderation)}
       {boss && item('/people', <Users size={20} />, 'Люди')}
       {boss && me.perms.includes('reports') && item('/reports', <BarChart3 size={20} />, 'Отчёты')}
@@ -119,8 +124,8 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     <div className="body">
       <header className="top">
         <Button kind="ghost" aria-label="Показать или скрыть структуру" title="Структура" icon={<MenuIcon size={18} />} onClick={() => innerWidth <= 900 ? setNarrow(!narrow) : setSide(!side)} />
-        <form className="search" role="search" onSubmit={e => { e.preventDefault(); if (q.trim()) void go(`/search?q=${encodeURIComponent(q.trim())}`) }}>
-          <Search size={16} /><input ref={input} type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Поиск по статьям" aria-label="Поиск по статьям" /><kbd>/</kbd>
+        <form className="search" role="search" onSubmit={e => { e.preventDefault(); const at = new URL(loc, location.origin), tags = at.pathname === '/search' ? tagsIn(at) : []; if (q.trim() || tags.length) void go(tagsUrl(tags, q.trim())) }}>
+          <Search size={16} /><input ref={input} type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Поиск по статьям и тегам" aria-label="Поиск по статьям и тегам" /><kbd>/</kbd>
         </form>
         <Button kind="ghost" aria-label="Сменить тему" title="Сменить тему" icon={theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />} onClick={flip} />
         <Bell_ />

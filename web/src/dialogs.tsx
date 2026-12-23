@@ -73,11 +73,19 @@ export function MoveDialog({ id, onClose, onDone }: { id: number; onClose: () =>
   const [p, setP] = useState<Place>({ unit_id: a?.unit_id ?? 0, section_user_id: a?.section_user_id ?? 0, parent_id: a?.parent_id ?? 0 })
   const [before, setBefore] = useState(0)
   const siblings = (org.childArticles.get(sectionKey(p.unit_id, p.section_user_id, p.parent_id)) ?? []).filter(x => x.id !== id)
+  // Местные теги прежнего подразделения в новом не действуют: предупредим до переноса.
+  const lost = useMemo(() => {
+    const ids = new Set<number>()
+    const walk = (x: TreeArticle) => { x.tags.forEach(t => { const u = org.tags.get(t)?.unit_id; if (u && p.unit_id && !org.within(p.unit_id, u)) ids.add(t) }); org.childArticles.get(`p${x.id}`)?.forEach(walk) }
+    if (a) walk(a)
+    return [...ids].map(t => `«${org.tags.get(t)!.name}»`).join(', ')
+  }, [a, org, p.unit_id])
   return <Modal title="Переместить статью" onClose={onClose} footer={<><Button onClick={onClose}>Отмена</Button><Button kind="primary" disabled={!p.unit_id} onClick={() => void ui.run(async () => {
     await post(`/api/articles/${id}/move`, { ...p, before_id: before }); await reload(); onDone?.(); onClose()
   }, 'Статья перемещена')}>Переместить</Button></>}>
     <p className="hint">Вложенные статьи переедут вместе с этой.</p>
     <PlacePicker value={p} onChange={v => { setP(v); setBefore(0) }} exclude={id} />
+    {lost && <p className="warn-text">В новом подразделении не действуют теги: {lost}. Со статьи они исчезнут.</p>}
     <Field label="Порядок"><select value={before} onChange={e => setBefore(+e.target.value)}><option value={0}>В конце списка</option>{siblings.map(s => <option key={s.id} value={s.id}>Перед «{s.title}»</option>)}</select></Field>
   </Modal>
 }

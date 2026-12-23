@@ -18,6 +18,7 @@ type rev struct {
 	ID, Number         int64
 	Title, Content     string
 	Access             org.Access
+	Tags               []int64
 	State              string
 	Lock               int64
 	Editor             int64
@@ -45,15 +46,15 @@ func (a *article) status() string {
 	return "draft"
 }
 
-const revCols = `id,number,title,content,access,state,lock,editor_id,created_at,updated_at,coalesce(submitted_at,0),coalesce(decided_at,0),coalesce(decided_by,0),decision_comment`
+const revCols = `id,number,title,content,access,state,lock,editor_id,created_at,updated_at,coalesce(submitted_at,0),coalesce(decided_at,0),coalesce(decided_by,0),decision_comment,tags`
 
 func scanRev(row interface{ Scan(...any) error }) (*rev, error) {
 	r := &rev{}
-	var acc string
-	if err := row.Scan(&r.ID, &r.Number, &r.Title, &r.Content, &acc, &r.State, &r.Lock, &r.Editor, &r.Created, &r.Updated, &r.Submitted, &r.Decided, &r.DecidedBy, &r.Comment); err != nil {
+	var acc, tags string
+	if err := row.Scan(&r.ID, &r.Number, &r.Title, &r.Content, &acc, &r.State, &r.Lock, &r.Editor, &r.Created, &r.Updated, &r.Submitted, &r.Decided, &r.DecidedBy, &r.Comment, &tags); err != nil {
 		return nil, err
 	}
-	r.Access = org.ParseAccess(acc)
+	r.Access, r.Tags = org.ParseAccess(acc), org.ParseTags(tags)
 	return r, nil
 }
 
@@ -285,7 +286,7 @@ func (c *Ctx) getArticle() error {
 		"author": c.person(a.Author), "status": a.status(), "created_at": a.Created, "published_at": a.Published, "views": a.Views,
 		"deleted": a.Deleted != 0, "favorite": fav > 0, "comments": comments, "can": r,
 		"working": working, "title": v.Title, "html": html.HTML, "toc": html.TOC, "number": v.Number, "updated_at": v.Updated,
-		"editor": c.person(v.Editor), "access": v.Access, "attachments": files,
+		"editor": c.person(v.Editor), "access": v.Access, "tags": c.Org.VisibleTags(c.U, a.Unit, v.Tags), "attachments": files,
 	}
 	if !working && v.DecidedBy != 0 {
 		out["approved_by"], out["approved_at"] = c.person(v.DecidedBy), v.Decided
@@ -424,9 +425,9 @@ func (c *Ctx) ensureOpen(tx *sql.Tx, a *article) error {
 		return nil
 	}
 	now := c.ts()
-	_, err := tx.Exec(`INSERT INTO revisions(article_id,number,title,content,access,state,editor_id,created_at,updated_at)
-		VALUES(?,(SELECT max(number)+1 FROM revisions WHERE article_id=?),?,?,?,'draft',?,?,?)`,
-		a.ID, a.ID, a.Live.Title, a.Live.Content, a.Live.Access.JSON(), c.U.ID, now, now)
+	_, err := tx.Exec(`INSERT INTO revisions(article_id,number,title,content,access,tags,state,editor_id,created_at,updated_at)
+		VALUES(?,(SELECT max(number)+1 FROM revisions WHERE article_id=?),?,?,?,?,'draft',?,?,?)`,
+		a.ID, a.ID, a.Live.Title, a.Live.Content, a.Live.Access.JSON(), org.TagsJSON(a.Live.Tags), c.U.ID, now, now)
 	if err != nil {
 		return err
 	}
@@ -447,6 +448,7 @@ func (c *Ctx) saveDraft() error {
 		Title   string      `json:"title"`
 		Content string      `json:"content"`
 		Access  *org.Access `json:"access"`
+		Tags    *[]int64    `json:"tags"`
 		Lock    int64       `json:"lock"`
 	}
 	if err := c.Body(&in); err != nil {
@@ -474,9 +476,15 @@ func (c *Ctx) saveDraft() error {
 				return bad("%s", err)
 			}
 		}
+		tags := a.Open.Tags
+		if in.Tags != nil {
+			if tags = c.Org.ChooseTags(c.U, a.Unit, tags, *in.Tags); len(tags) > org.MaxTags {
+				return bad("У статьи может быть не больше %d тегов", org.MaxTags)
+			}
+		}
 		lock = a.Open.Lock + 1
-		if _, err := tx.Exec(`UPDATE revisions SET title=?,content=?,access=?,lock=?,editor_id=?,updated_at=? WHERE id=?`,
-			in.Title, in.Content, acc.JSON(), lock, c.U.ID, c.ts(), a.Open.ID); err != nil {
+		if _, err := tx.Exec(`UPDATE revisions SET title=?,content=?,access=?,tags=?,lock=?,editor_id=?,updated_at=? WHERE id=?`,
+			in.Title, in.Content, acc.JSON(), org.TagsJSON(tags), lock, c.U.ID, c.ts(), a.Open.ID); err != nil {
 			return err
 		}
 		if a.Live == nil {
@@ -601,6 +609,8 @@ func (c *Ctx) approve(tx *sql.Tx, a *article, comment string) ([]string, error) 
 			exec(&err, `INSERT OR IGNORE INTO article_access VALUES(?,?,?,?)`, a.ID, perm, x.Subject, x.ID)
 		}
 	}
+	exec(&err, `DELETE FROM article_tags WHERE article_id=?`, a.ID)
+	exec(&err, `INSERT INTO article_tags(tag_id,article_id) SELECT id,? FROM tags WHERE id IN `+org.IDs(r.Tags), a.ID)
 	exec(&err, `DELETE FROM article_fts WHERE rowid=?`, a.ID)
 	exec(&err, `INSERT INTO article_fts(rowid,title,body) VALUES(?,?,?)`, a.ID, md.Stems(r.Title), md.Stems(md.Plain([]byte(r.Content))))
 	exec(&err, `INSERT INTO reads VALUES(?,?,?,?) ON CONFLICT(user_id,article_id) DO UPDATE SET rev_number=excluded.rev_number,read_at=excluded.read_at`, c.U.ID, a.ID, r.Number, now)
@@ -717,7 +727,7 @@ func (c *Ctx) unpublish() error {
 		if _, err := tx.Exec(`UPDATE revisions SET state=?,decided_by=?,decided_at=?,decision_comment=?,lock=lock+1 WHERE id=?`, state, c.U.ID, c.ts(), in.Comment, a.Open.ID); err != nil {
 			return err
 		}
-		for _, q := range []string{`UPDATE articles SET live_rev_id=NULL WHERE id=?`, `DELETE FROM article_access WHERE article_id=?`, `DELETE FROM article_fts WHERE rowid=?`} {
+		for _, q := range []string{`UPDATE articles SET live_rev_id=NULL WHERE id=?`, `DELETE FROM article_access WHERE article_id=?`, `DELETE FROM article_tags WHERE article_id=?`, `DELETE FROM article_fts WHERE rowid=?`} {
 			if _, err := tx.Exec(q, a.ID); err != nil {
 				return err
 			}
@@ -873,19 +883,20 @@ func (c *Ctx) favorite() error {
 // ---- списки ----
 
 type listItem struct {
-	ID        int64  `json:"id"`
-	Title     string `json:"title"`
-	Status    string `json:"status"`
-	OpenState string `json:"open_state"`
-	AuthorID  int64  `json:"author_id"`
-	Author    string `json:"author"`
-	UnitID    int64  `json:"unit_id"`
-	Unit      string `json:"unit"`
-	Updated   int64  `json:"updated_at"`
-	Published int64  `json:"published_at"`
-	Comment   string `json:"comment"`
-	Unread    bool   `json:"unread"`
-	Snippet   string `json:"snippet,omitempty"`
+	ID        int64   `json:"id"`
+	Title     string  `json:"title"`
+	Status    string  `json:"status"`
+	OpenState string  `json:"open_state"`
+	AuthorID  int64   `json:"author_id"`
+	Author    string  `json:"author"`
+	UnitID    int64   `json:"unit_id"`
+	Unit      string  `json:"unit"`
+	Updated   int64   `json:"updated_at"`
+	Published int64   `json:"published_at"`
+	Comment   string  `json:"comment"`
+	Unread    bool    `json:"unread"`
+	Tags      []int64 `json:"tags"`
+	Snippet   string  `json:"snippet,omitempty"`
 }
 
 const listFrom = ` FROM articles a LEFT JOIN revisions l ON l.id=a.live_rev_id LEFT JOIN revisions o ON o.article_id=a.id AND o.state<>'approved'
@@ -895,7 +906,7 @@ func (c *Ctx) list(cond, order string, args ...any) ([]listItem, error) {
 	rows, err := c.db.Query(`SELECT a.id,CASE WHEN a.live_rev_id IS NULL THEN coalesce(o.title,a.title) ELSE a.title END,
 		CASE WHEN a.live_rev_id IS NOT NULL THEN 'published' ELSE coalesce(o.state,'draft') END,coalesce(o.state,''),
 		a.author_id,a.unit_id,max(a.updated_at,coalesce(o.updated_at,0)),coalesce(a.published_at,0),coalesce(o.decision_comment,''),
-		a.live_rev_id IS NOT NULL AND `+c.unread()+fmt.Sprintf(listFrom, c.U.ID)+` WHERE `+cond+` ORDER BY `+order, args...)
+		a.live_rev_id IS NOT NULL AND `+c.unread()+`,coalesce(l.tags,o.tags,'[]')`+fmt.Sprintf(listFrom, c.U.ID)+` WHERE `+cond+` ORDER BY `+order, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -903,10 +914,12 @@ func (c *Ctx) list(cond, order string, args ...any) ([]listItem, error) {
 	out := []listItem{}
 	for rows.Next() {
 		var x listItem
-		if err := rows.Scan(&x.ID, &x.Title, &x.Status, &x.OpenState, &x.AuthorID, &x.UnitID, &x.Updated, &x.Published, &x.Comment, &x.Unread); err != nil {
+		var tags string
+		if err := rows.Scan(&x.ID, &x.Title, &x.Status, &x.OpenState, &x.AuthorID, &x.UnitID, &x.Updated, &x.Published, &x.Comment, &x.Unread, &tags); err != nil {
 			return nil, err
 		}
 		x.Author, x.Unit = c.name(x.AuthorID), c.Org.UnitPath(x.UnitID)
+		x.Tags = c.Org.VisibleTags(c.U, x.UnitID, org.ParseTags(tags))
 		if x.AuthorID != c.U.ID && c.U.Role != org.Admin {
 			x.OpenState, x.Comment = "", ""
 		}
@@ -939,10 +952,13 @@ func (c *Ctx) listArticles() error {
 			}
 		}
 	default:
-		cond, args := c.Org.ReadableSQL(c.U), []any{}
+		var tags string
+		if tags, err = c.tagFilter(); err != nil {
+			return err
+		}
+		cond, args := c.Org.ReadableSQL(c.U)+tags, []any{}
 		if id := c.QInt("unit_id"); id != 0 {
-			sub := append(c.Org.Subtree(id), 0)
-			cond += " AND a.unit_id IN (" + strings.Trim(strings.ReplaceAll(fmt.Sprint(sub), " ", ","), "[]") + ")"
+			cond += " AND a.unit_id IN " + org.IDs(c.Org.Subtree(id))
 		}
 		if id := c.QInt("author_id"); id != 0 {
 			cond += " AND a.author_id=?"
@@ -959,11 +975,22 @@ func (c *Ctx) listArticles() error {
 func (c *Ctx) search() error {
 	text := clip(c.R.URL.Query().Get("q"), 300)
 	fq := md.Query(text)
-	if fq == "" {
-		return c.JSON([]listItem{})
+	tags, err := c.tagFilter()
+	if err != nil {
+		return err
+	}
+	if fq == "" { // отбор только по тегам
+		out := []listItem{}
+		if tags != "" {
+			out, err = c.list(c.Org.ReadableSQL(c.U)+tags, `a.updated_at DESC LIMIT 200`)
+		}
+		if err != nil {
+			return err
+		}
+		return c.JSON(out)
 	}
 	rows, err := c.db.Query(`SELECT a.id,l.content FROM article_fts JOIN articles a ON a.id=article_fts.rowid JOIN revisions l ON l.id=a.live_rev_id
-		WHERE article_fts MATCH ? AND `+c.Org.ReadableSQL(c.U)+` ORDER BY bm25(article_fts,8,1) LIMIT 50`, fq)
+		WHERE article_fts MATCH ? AND `+c.Org.ReadableSQL(c.U)+tags+` ORDER BY bm25(article_fts,8,1) LIMIT 50`, fq)
 	if err != nil {
 		return err
 	}
@@ -989,6 +1016,25 @@ func (c *Ctx) search() error {
 	}
 	for i := range out {
 		out[i].Snippet = md.Snippet(md.Plain([]byte(body[out[i].ID])), text, 40)
+	}
+	// Запрос может быть названием тега: такие статьи идут следом, даже если в тексте этих слов нет.
+	var named []string
+	for _, t := range c.Org.SortedTags(c.U) {
+		if md.Matches(t.Name, text) && len(named) < 100 {
+			named = append(named, c.tagSQL(t))
+		}
+	}
+	if len(named) > 0 {
+		more, err := c.list(c.Org.ReadableSQL(c.U)+tags+` AND (`+strings.Join(named, " OR ")+`)`, `a.updated_at DESC LIMIT 100`)
+		if err != nil {
+			return err
+		}
+		for _, x := range more {
+			if _, ok := order[x.ID]; !ok {
+				order[x.ID] = len(order)
+				out = append(out, x)
+			}
+		}
 	}
 	sort.Slice(out, func(i, j int) bool { return order[out[i].ID] < order[out[j].ID] })
 	return c.JSON(out)
@@ -1108,7 +1154,7 @@ func (c *Ctx) revision() error {
 	if err != nil {
 		return err
 	}
-	return c.JSON(map[string]any{"number": v.Number, "title": v.Title, "content": v.Content, "html": html.HTML, "editor": c.name(v.Editor), "at": v.Decided})
+	return c.JSON(map[string]any{"number": v.Number, "title": v.Title, "content": v.Content, "html": html.HTML, "tags": c.Org.VisibleTags(c.U, a.Unit, v.Tags), "editor": c.name(v.Editor), "at": v.Decided})
 }
 
 func (c *Ctx) render() error {

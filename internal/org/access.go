@@ -115,7 +115,8 @@ func (o *Org) CanExport(u *User, authorID, articleUnit int64, a Access) bool {
 	return u.ID == authorID || o.Governs(u, articleUnit) || o.match(u, a.Export, articleUnit)
 }
 
-func ids(list []int64) string {
+// IDs — список для SQL-условия IN.
+func IDs(list []int64) string {
 	if len(list) == 0 {
 		return "(0)"
 	}
@@ -129,7 +130,7 @@ func (o *Org) ReadableSQL(u *User) string {
 	if u.Role == Admin {
 		return "(" + live + ")"
 	}
-	chain := ids(o.Chain(u.UnitID))
+	chain := IDs(o.Chain(u.UnitID))
 	cond := fmt.Sprintf(`a.author_id=%d OR EXISTS(SELECT 1 FROM article_access x WHERE x.article_id=a.id AND x.perm='read' AND (
 		x.subject='all'
 		OR x.subject='own' AND a.unit_id IN %s
@@ -140,7 +141,7 @@ func (o *Org) ReadableSQL(u *User) string {
 	}
 	cond += "))"
 	if u.Role == Head {
-		cond += " OR a.unit_id IN " + ids(o.Subtree(u.UnitID))
+		cond += " OR a.unit_id IN " + IDs(o.Subtree(u.UnitID))
 	}
 	return "(" + live + " AND (" + cond + "))"
 }

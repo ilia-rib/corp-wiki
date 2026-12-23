@@ -68,6 +68,10 @@ func (c *Ctx) exportable() (*article, *rev, error) {
 	return a, a.Open, nil
 }
 
+func (c *Ctx) tagLine(a *article, v *rev) string {
+	return strings.Join(c.Org.TagNames(c.Org.VisibleTags(c.U, a.Unit, v.Tags)), ", ")
+}
+
 func (c *Ctx) exportPDF() error {
 	a, v, err := c.exportable()
 	if err != nil {
@@ -85,6 +89,9 @@ func (c *Ctx) exportPDF() error {
 	} else {
 		d.Stamp = "НЕ ОПУБЛИКОВАНО"
 		d.Meta = append(d.Meta, "Рабочая версия от "+dateTime(v.Updated)+", не опубликована")
+	}
+	if tags := c.tagLine(a, v); tags != "" {
+		d.Meta = append(d.Meta, "Теги: "+tags)
 	}
 	d.Meta = append(d.Meta, "Выгрузил(а): "+c.U.FullName()+", "+dateTime(c.ts()))
 	scheme := "http://"
@@ -118,7 +125,11 @@ func (c *Ctx) exportMD() error {
 		return err
 	}
 	author := c.Org.Users[a.Author]
-	text := fmt.Sprintf("# %s\n\n> Автор: %s  \n> Подразделение: %s  \n> Версия %d от %s\n\n%s\n", v.Title, signature(author), c.Org.UnitPath(a.Unit), v.Number, date(max(v.Decided, v.Updated)), v.Content)
+	tags := c.tagLine(a, v)
+	if tags != "" {
+		tags = "  \n> Теги: " + tags
+	}
+	text := fmt.Sprintf("# %s\n\n> Автор: %s  \n> Подразделение: %s  \n> Версия %d от %s%s\n\n%s\n", v.Title, signature(author), c.Org.UnitPath(a.Unit), v.Number, date(max(v.Decided, v.Updated)), tags, v.Content)
 	if err := c.db.Tx(func(tx *sql.Tx) error { return c.audit(tx, "article_exported", "article", a.ID, "MD: "+v.Title) }); err != nil {
 		return err
 	}

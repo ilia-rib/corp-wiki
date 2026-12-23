@@ -13,6 +13,7 @@ import { go, leave, Link, useApp, useData, useStored } from './state'
 import { Content } from './content'
 import { describeRules } from './article'
 import { useUnitOptions } from './dialogs'
+import { TagSet, usableTags } from './tags'
 
 const look = syntaxHighlighting(HighlightStyle.define([
   { tag: t.heading, fontWeight: '650' }, { tag: t.strong, fontWeight: '650' }, { tag: t.emphasis, fontStyle: 'italic' }, { tag: t.strikethrough, textDecoration: 'line-through' },
@@ -49,6 +50,7 @@ function Editor({ a }: { a: Article }) {
   const picker = useRef<HTMLInputElement>(null)
   const [title, setTitle] = useState(a.title)
   const [access, setAccess] = useState<Access>(a.access)
+  const [tagIds, setTagIds] = useState(a.tags)
   const [files, setFiles] = useState(a.attachments)
   const [mode, setMode] = useStored<Mode>('editor-mode', innerWidth > 1300 ? 'split' : 'edit')
   const [html, setHtml] = useState(a.html)
@@ -60,7 +62,7 @@ function Editor({ a }: { a: Article }) {
   const base = `/api/articles/${a.id}`
 
   // Сохранение: последние значения лежат в ref, чтобы запрос всегда отправлял актуальный текст.
-  const now = useRef({ title, access, text: a.content ?? '', lock: a.open!.lock, rev: 0, saved: 0 })
+  const now = useRef({ title, access, tags: tagIds, text: a.content ?? '', lock: a.open!.lock, rev: 0, saved: 0 })
   const queue = useRef<Promise<boolean>>(Promise.resolve(true))
   const timer = useRef(0)
   const save = useCallback((): Promise<boolean> => {
@@ -72,7 +74,7 @@ function Editor({ a }: { a: Article }) {
       if (!n.title.trim()) { setState('error'); setProblem('Укажите заголовок'); return false }
       setState('saving')
       try {
-        const r = await api<{ lock: number }>('PUT', `${base}/draft`, { title: n.title, content: n.text, access: n.access, lock: n.lock })
+        const r = await api<{ lock: number }>('PUT', `${base}/draft`, { title: n.title, content: n.text, access: n.access, tags: n.tags, lock: n.lock })
         n.lock = r.lock
         n.saved = rev
         setProblem('')
@@ -236,6 +238,7 @@ function Editor({ a }: { a: Article }) {
     </header>
     {a.open?.state === 'rejected' && a.open.comment && <div className="banner banner-rejected"><div><strong>{a.open.decided_by?.name} просит доработать</strong><blockquote>{a.open.comment}</blockquote></div></div>}
     {byOther && a.open?.state !== 'rejected' && <div className="banner"><div>Эту версию начал {a.open!.editor.name}. Вы продолжаете её.</div></div>}
+    <div className="ed-tags"><span className="muted">Теги</span><TagSet value={tagIds} options={usableTags(org, a.unit_id)} unit={a.unit_id} onChange={v => { setTagIds(v); now.current.tags = v; touch() }} /></div>
     <div className="ed-tools" role="toolbar" aria-label="Форматирование">
       <Menu align="left" label="Заголовок" trigger={<Heading size={16} />}>{[1, 2, 3].map(n => <MenuItem key={n} onClick={() => prefix('#'.repeat(n) + ' ')}>Заголовок {n}</MenuItem>)}</Menu>
       {tool('Жирный (Ctrl+B)', <Bold size={16} />, () => wrapSel('**'))}{tool('Курсив (Ctrl+I)', <Italic size={16} />, () => wrapSel('*'))}{tool('Зачёркнутый', <Strikethrough size={16} />, () => wrapSel('~~'))}{tool('Код (Ctrl+E)', <Code size={16} />, () => wrapSel('`'))}

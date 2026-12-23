@@ -259,6 +259,21 @@ mark { background: var(--mark); color: inherit; border-radius: 2px }
 .err { border: 1px solid var(--line); border-radius: 8px } .err summary { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 11px 14px; cursor: pointer; overflow-wrap: anywhere } .err > :not(summary) { margin: 0 14px 14px }
 .err pre { background: var(--code); padding: 10px 12px; border-radius: 6px; overflow: auto; max-height: 300px; font: 12px/1.5 var(--mono) }
 
+/* Теги статей */
+.labels { display: inline-flex; flex-wrap: wrap; gap: 5px; align-items: center; min-width: 0 }
+.label { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 1px 8px; border: 1px solid transparent; border-radius: 10px; background: var(--accent-soft); color: var(--accent-strong); font-size: 12px; line-height: 18px; overflow-wrap: anywhere }
+.label.is-local { background: none; border-color: color-mix(in srgb, var(--accent) 45%, var(--line)) }
+a.label:hover { text-decoration: none; border-color: var(--accent) }
+.label small, .rows .label small { display: inline; color: inherit; opacity: .75; font-variant-numeric: tabular-nums }
+.label button { display: grid; place-items: center; border: 0; background: none; padding: 3px; margin: -2px -5px -2px -2px; border-radius: 50%; color: inherit } .label button:hover { background: var(--press) }
+.label-add { display: inline-flex; align-items: center; gap: 4px; padding: 1px 9px 1px 6px; border: 1px dashed var(--line); border-radius: 10px; background: none; color: var(--muted); font-size: 12px; line-height: 18px } .label-add:hover { border-color: var(--accent); color: var(--accent) }
+.rows .labels { margin-top: 4px }
+.tag-bar { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: 13px } .tag-bar + .tag-bar { margin-top: -10px }
+.tag-menu { width: 300px; max-width: calc(100vw - 16px); padding: 8px } .tag-list { max-height: 250px; overflow: auto; margin-top: 6px }
+.tag-list h4 { padding: 8px 10px 3px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere } .tag-list .menu-item { padding: 5px 10px; overflow-wrap: anywhere } .tag-list small { color: var(--muted) } .tag-list [aria-pressed='true'] { color: var(--accent-strong); font-weight: 560 }
+.tag-new { border-top: 1px solid var(--line-soft); margin-top: 6px; overflow-wrap: anywhere }
+.tag-rows > li { align-items: center; padding: 6px 4px; min-height: 47px } .tag-rows .label { font-size: 13px; line-height: 20px }
+
 /* Статья */
 .page-article { max-width: 1180px; gap: 14px }
 .page-article > .crumbs { margin-bottom: 0 }
@@ -304,6 +319,7 @@ mark { background: var(--mark); color: inherit; border-radius: 2px }
 input.ed-title:not([type='checkbox']) { flex: 1; min-width: 0; border-color: transparent; font-size: 22px; font-weight: 640; padding: 4px 8px; background: none } input.ed-title:focus { outline: 0; border-color: var(--line) }
 .ed-state { color: var(--muted); font-size: 13px; white-space: nowrap; margin-right: 6px } .ed-state.s-error { color: var(--bad); white-space: normal; max-width: 260px }
 .editor > .banner { margin: 4px 16px 8px } 
+.ed-tags { display: flex; gap: 10px; align-items: center; padding: 0 16px 6px 24px; font-size: 13px }
 .ed-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 1px; padding: 4px 16px 6px; border-bottom: 1px solid var(--line-soft) } .ed-tools .btn-icon { width: 32px; min-height: 32px } .ed-tools > i { width: 1px; height: 20px; background: var(--line); margin: 0 6px }
 .ed-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr } .mode-edit .ed-body, .mode-view .ed-body { grid-template-columns: 1fr } .mode-edit .ed-view, .mode-view .ed-text { display: none }
 .ed-text { min-width: 0; min-height: 0; overflow: hidden } .ed-text .cm-editor { height: 100%; background: none } .ed-text .cm-editor.cm-focused { outline: 0 }

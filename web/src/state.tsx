@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type AnchorHTMLAttributes, type ReactNode } from 'react'
-import { ApiError, get, type Me, type Person, type Pulse, type Tree, type TreeArticle, type Unit } from './api'
+import { ApiError, get, type Me, type Person, type Pulse, type Tag, type Tree, type TreeArticle, type Unit } from './api'
 
 // ---- адреса ----
 
@@ -29,7 +29,7 @@ export function Link({ to, onClick, ...p }: AnchorHTMLAttributes<HTMLAnchorEleme
 // ---- данные приложения ----
 
 export interface Org {
-  units: Map<number, Unit>; people: Map<number, Person>; articles: Map<number, TreeArticle>
+  units: Map<number, Unit>; people: Map<number, Person>; articles: Map<number, TreeArticle>; tags: Map<number, Tag>
   childUnits: Map<number, Unit[]>; staff: Map<number, Person[]>; childArticles: Map<string, TreeArticle[]>
   path: (unit: number) => string
   within: (unit: number, root: number) => boolean
@@ -45,7 +45,7 @@ function index(t: Tree): Org {
   t.articles.forEach(a => push(childArticles, sectionKey(a.unit_id, a.section_user_id, a.parent_id), a))
   const chain = (id: number) => { const out: Unit[] = []; for (let u = units.get(id); u && out.length < 50; u = units.get(u.parent_id)) out.push(u); return out }
   return {
-    units, people, articles, childUnits, staff, childArticles,
+    units, people, articles, childUnits, staff, childArticles, tags: new Map(t.tags.map(x => [x.id, x])),
     path: id => chain(id).reverse().map(u => u.name).join(' / '),
     within: (id, root) => chain(id).some(u => u.id === root),
   }
