@@ -56,18 +56,19 @@ jobs:
         with:
           name: corp-wiki
       - run: sha256sum -c SHA256SUMS && tar xzf corp-wiki-linux-amd64.tar.gz
-      - run: sudo ss -ltnp
+      # На части машин GitHub порт 443 занят их службой outbound-proxy, поэтому здесь 8443.
+      - run: printf 'WIKI_DATA=/var/lib/corp-wiki\nWIKI_HTTP=:80\nWIKI_HTTPS=:8443\n' | sudo tee /etc/corp-wiki.env
       - name: Установка
         run: |
           sudo corp-wiki-linux-amd64/install.sh
-          curl -sfk https://localhost/api/health
+          curl -sfk https://localhost:8443/api/health
           curl -sf http://localhost/ca.crt -o ca.crt
-          curl -sf --cacert ca.crt https://localhost/api/health
+          curl -sf --cacert ca.crt https://localhost:8443/api/health
           test "$(ps -o user= -C corp-wiki)" = corp-wiki
       - name: Обновление
         run: |
           sudo corp-wiki-linux-amd64/install.sh
-          curl -sfk https://localhost/api/health
+          curl -sfk https://localhost:8443/api/health
           test "$(sudo find /var/lib/corp-wiki/backups -name '*.zip' | wc -l)" -ge 1
 
   install-windows:
