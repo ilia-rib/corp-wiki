@@ -1,0 +1,7 @@
+/data/
+/dist/
+/corp-wiki
+/corp-wiki.exe
+node_modules/
+/web/dist/*
+!/web/dist/.gitkeep
