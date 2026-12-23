@@ -81,6 +81,33 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: corp-wiki
+      # Так архив распаковывают люди: проводником, на диск и в сетевую папку.
+      - name: Распаковка проводником
+        shell: powershell
+        run: |
+          $zip = (Resolve-Path corp-wiki-windows-amd64.zip).Path
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $z = [IO.Compression.ZipFile]::OpenRead($zip)
+          $want = ($z.Entries | Where-Object Name -eq 'corp-wiki.exe').Length; $z.Dispose()
+          New-Item -ItemType Directory -Force C:\unzip\disk, C:\unzip\net | Out-Null
+          New-SmbShare -Name unzip -Path C:\unzip\net -FullAccess (whoami) | Out-Null
+          $shell = New-Object -ComObject Shell.Application
+          foreach ($to in 'C:\unzip\disk', '\\localhost\unzip') {
+            $shell.NameSpace($to).CopyHere($shell.NameSpace($zip).Items(), 0x614)
+            $exe = "$to\corp-wiki-windows-amd64\corp-wiki.exe"
+            for ($n = 0; $n -lt 60 -and (Get-Item $exe -ErrorAction SilentlyContinue).Length -ne $want; $n++) { Start-Sleep 1 }
+            if ((Get-Item $exe).Length -ne $want) { throw "Не распаковалось: $to" }
+            & $exe version
+            if ($LASTEXITCODE) { throw "Не запускается: $exe" }
+          }
+      - name: Проверка Защитником
+        continue-on-error: true
+        shell: powershell
+        run: |
+          $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
+          & $mp -SignatureUpdate
+          Get-MpComputerStatus | Format-List AMServiceEnabled, AntivirusEnabled, AntivirusSignatureVersion, AntivirusSignatureLastUpdated
+          & $mp -Scan -ScanType 3 -File C:\unzip\disk -DisableRemediation
       - run: |
           Expand-Archive corp-wiki-windows-amd64.zip .
           Get-NetTCPConnection -State Listen -LocalPort 80,443 -ErrorAction SilentlyContinue | Format-Table LocalAddress, LocalPort, OwningProcess
