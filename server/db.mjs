@@ -104,6 +104,7 @@ CREATE TABLE IF NOT EXISTS edit_proposals (
   summary TEXT NOT NULL DEFAULT '',
   content TEXT NOT NULL DEFAULT '',
   tags TEXT NOT NULL DEFAULT '[]',
+  tag_ids TEXT NOT NULL DEFAULT '[]',
   comment TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected','withdrawn')),
   reviewed_by INTEGER,
@@ -162,6 +163,28 @@ CREATE TABLE IF NOT EXISTS audit_log (
   metadata TEXT NOT NULL DEFAULT '{}'
 );
 
+-- Справочник меток: unit_id = 0 — глобальная метка (создаёт администратор),
+-- unit_id > 0 — локальная метка подразделения (действует только в нём).
+CREATE TABLE IF NOT EXISTS tags (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  name_key TEXT NOT NULL,
+  unit_id INTEGER NOT NULL DEFAULT 0,
+  description TEXT NOT NULL DEFAULT '',
+  created_by INTEGER,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(unit_id, name_key)
+);
+
+CREATE TABLE IF NOT EXISTS article_tags (
+  article_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+  tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  added_by INTEGER,
+  PRIMARY KEY(article_id, tag_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_units_parent ON units(parent_id);
 CREATE INDEX IF NOT EXISTS idx_users_unit ON users(unit_id);
 CREATE INDEX IF NOT EXISTS idx_articles_unit_status ON articles(unit_id, status);
@@ -175,13 +198,57 @@ CREATE INDEX IF NOT EXISTS idx_publication_events_date ON publication_events(pub
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log(created_at);
 CREATE INDEX IF NOT EXISTS idx_audit_category ON audit_log(category, severity);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_tags_unit ON tags(unit_id, name_key);
+CREATE INDEX IF NOT EXISTS idx_article_tags_tag ON article_tags(tag_id);
 `;
+
+function ensureColumn(database, table, column, definition) {
+  const columns = database.prepare(`PRAGMA table_info(${table})`).all();
+  if (!columns.some((c) => c.name === column)) {
+    database.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
+/**
+ * Обновление существующей базы прошлой версии: добавляет tag_ids в предложения
+ * и один раз переносит свободные метки статей в справочник как глобальные.
+ */
+function migrateLegacyTags(database) {
+  ensureColumn(database, 'edit_proposals', 'tag_ids', "TEXT NOT NULL DEFAULT '[]'");
+  const done = database.prepare("SELECT 1 AS ok FROM settings WHERE key = 'migration_tags_v1'").get();
+  if (done) return;
+  const now = new Date().toISOString();
+  const admin = database.prepare("SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1").get();
+  const insertTag = database.prepare('INSERT OR IGNORE INTO tags (name, name_key, unit_id, description, created_by, created_at, updated_at) VALUES (?, ?, 0, ?, ?, ?, ?)');
+  const findTag = database.prepare('SELECT id FROM tags WHERE unit_id = 0 AND name_key = ?');
+  const link = database.prepare('INSERT OR IGNORE INTO article_tags (article_id, tag_id, created_at, added_by) VALUES (?, ?, ?, ?)');
+  const articles = database.prepare('SELECT id, tags FROM articles').all();
+  for (const article of articles) {
+    let values;
+    try { values = JSON.parse(article.tags || '[]'); } catch { values = []; }
+    if (!Array.isArray(values)) continue;
+    for (const raw of values) {
+      if (typeof raw !== 'string') continue;
+      const name = raw.trim().replace(/^#+/, '').replace(/\s+/g, ' ').slice(0, 40);
+      if (!name) continue;
+      const key = name.toLocaleLowerCase('ru-RU');
+      let tag = findTag.get(key);
+      if (!tag) {
+        insertTag.run(name, key, 'Перенесено из свободных меток предыдущей версии', admin?.id ?? null, now, now);
+        tag = findTag.get(key);
+      }
+      if (tag) link.run(article.id, tag.id, now, admin?.id ?? null);
+    }
+  }
+  database.prepare("INSERT INTO settings (key, value) VALUES ('migration_tags_v1', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(now);
+}
 
 export function initDb(dbPath) {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   db = new DatabaseSync(dbPath);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
   db.exec(SCHEMA);
+  migrateLegacyTags(db);
   return db;
 }
 

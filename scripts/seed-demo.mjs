@@ -23,6 +23,7 @@ import {
   getProposal,
 } from '../server/articles.mjs';
 import { getDb as db } from '../server/db.mjs';
+import { normalizeTagName } from '../server/tags.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -148,6 +149,50 @@ for (const u of unitDefs) {
 const actor = (login) => getUser(userIds[login]);
 
 // ---------------------------------------------------------------------------
+// Метки: часть — глобальные (их создаёт администратор), остальные — локальные
+// для подразделения статьи. Так демо показывает оба уровня и их сочетание.
+// ---------------------------------------------------------------------------
+const GLOBAL_TAG_NAMES = new Set([
+  'инструкция', 'регламент', 'аналитика', 'поддержка', 'обучение', 'безопасность',
+  'онбординг', 'отчётность', 'практика', 'шаблон', 'данные', 'процесс',
+]);
+const seedTagCache = new Map();
+
+function seedTagIds(tags, unitKey) {
+  const unitId = unitIds[unitKey];
+  const result = [];
+  for (const raw of tags || []) {
+    let parsed;
+    try { parsed = normalizeTagName(raw); } catch { continue; }
+    const targetUnit = GLOBAL_TAG_NAMES.has(parsed.nameKey) ? 0 : unitId;
+    const cacheKey = `${targetUnit}:${parsed.nameKey}`;
+    let id = seedTagCache.get(cacheKey);
+    if (!id) {
+      let row = dbc.prepare('SELECT id FROM tags WHERE unit_id = ? AND name_key = ?').get(targetUnit, parsed.nameKey);
+      if (!row) {
+        const res = dbc
+          .prepare('INSERT INTO tags (name, name_key, unit_id, description, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+          .run(parsed.name, parsed.nameKey, targetUnit, targetUnit === 0 ? 'Общая метка для статей всех подразделений' : '', adminRow.id, iso(now - days(50)), iso(now - days(30)));
+        row = { id: Number(res.lastInsertRowid) };
+        audit({
+          actor: adminRow,
+          action: 'tag.created',
+          category: 'tags',
+          entityType: 'tag',
+          entityId: row.id,
+          message: targetUnit === 0 ? `Создана глобальная метка «${parsed.name}»` : `Создана локальная метка «${parsed.name}»`,
+          metadata: { seed: true, unitId: targetUnit },
+        });
+      }
+      id = row.id;
+      seedTagCache.set(cacheKey, id);
+    }
+    if (!result.includes(id)) result.push(id);
+  }
+  return result;
+}
+
+// ---------------------------------------------------------------------------
 // Вспомогательные функции для статей и вложений
 // ---------------------------------------------------------------------------
 function addAttachmentDirect(articleId, fileName, mime, buffer, uploadedBy) {
@@ -192,6 +237,7 @@ function savePublished(def) {
     title: def.title,
     summary: def.summary,
     content: def.content,
+    tag_ids: seedTagIds(def.tags, def.unit),
     tags: def.tags,
     read_policy: def.read_policy || { level: 'all' },
     export_policy: def.export_policy || { level: 'unit' },
@@ -231,6 +277,7 @@ function savePending(def) {
     title: def.title,
     summary: def.summary,
     content: def.content,
+    tag_ids: seedTagIds(def.tags, def.unit),
     tags: def.tags,
     read_policy: def.read_policy || { level: 'all' },
     export_policy: def.export_policy || { level: 'unit' },
@@ -246,7 +293,7 @@ function saveRejected(def) {
   const reviewedAt = now - days(def.daysAgo) - hours(2);
   const submittedAt = reviewedAt - hours(6);
   const article = createArticle(author, {
-    unit_id: unitIds[def.unit], title: def.title, summary: def.summary, content: def.content, tags: def.tags,
+    unit_id: unitIds[def.unit], title: def.title, summary: def.summary, content: def.content, tag_ids: seedTagIds(def.tags, def.unit), tags: def.tags,
   }, {});
   submitArticle(author, article, {});
   rejectPendingArticle(actor(def.reviewer), getArticle(article.id), def.reviewComment, {});
@@ -258,7 +305,7 @@ function saveDraft(def) {
   const author = actor(def.author);
   const createdAt = now - days(def.daysAgo) - hours(1);
   const article = createArticle(author, {
-    unit_id: unitIds[def.unit], title: def.title, summary: def.summary, content: def.content, tags: def.tags,
+    unit_id: unitIds[def.unit], title: def.title, summary: def.summary, content: def.content, tag_ids: seedTagIds(def.tags, def.unit), tags: def.tags,
   }, {});
   setDates(article.id, { createdAt, updatedAt: createdAt + hours(1) });
   return getArticle(article.id);

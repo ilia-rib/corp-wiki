@@ -310,6 +310,8 @@ register('DELETE', '/api/units/:id', async (ctx) => {
       'Нельзя удалить подразделение, пока в нём есть вложенные подразделения, сотрудники или статьи. Переместите или удалите их сначала'
     );
   }
+  const localTagCount = Number(db.prepare('SELECT COUNT(*) AS n FROM tags WHERE unit_id = ?').get(id).n);
+  if (localTagCount > 0) db.prepare('DELETE FROM tags WHERE unit_id = ?').run(id);
   db.prepare('DELETE FROM units WHERE id = ?').run(id);
   audit({
     actor: ctx.user,
@@ -319,7 +321,7 @@ register('DELETE', '/api/units/:id', async (ctx) => {
     entityType: 'unit',
     entityId: id,
     message: `Удалено подразделение «${unit.name}»`,
-    metadata: { name: unit.name, type: unit.type },
+    metadata: { name: unit.name, type: unit.type, localTagsRemoved: localTagCount },
     ip: ctx.ip,
     requestId: ctx.requestId,
   });

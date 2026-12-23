@@ -18,6 +18,18 @@ import {
   buildUnitIndex,
 } from './permissions.mjs';
 import { HttpError, normalizeLogin, nowIso, parseJson, publicUserBrief, stringField, toInt, uniqueStrings } from './util.mjs';
+import {
+  filterIdsForUnit,
+  getArticleTagIds,
+  getArticleTagRefs,
+  getTagRefsByIds,
+  getTagNamesByIds,
+  parseTagIdsInput,
+  replaceArticleTags,
+  resolveLegacyTagNames,
+  resolveTagInputForUnit,
+  validateTagIdsForUnit,
+} from './tags.mjs';
 
 export function getUser(id) {
   return getDb().prepare('SELECT * FROM users WHERE id = ?').get(id) ?? null;
@@ -72,7 +84,7 @@ export function createArticle(actor, input, meta = {}) {
   const title = safeArticleTitle(input.title);
   const summary = safeArticleSummary(input.summary);
   const content = safeArticleContent(input.content ?? '');
-  const tags = parseTags(input.tags);
+  const resolvedTagIds = resolveTagInputForUnit(actor, input.unit_id, input, { existingIds: [] }) ?? [];
   const readPolicy = normalizePolicy(input.read_policy, { level: 'all' });
   const exportPolicy = normalizePolicy(input.export_policy, { level: 'unit' });
   const filesPolicy = normalizePolicy(input.files_policy, { level: 'unit' });
@@ -92,7 +104,7 @@ export function createArticle(actor, input, meta = {}) {
       title,
       summary,
       content,
-      JSON.stringify(tags),
+      '[]',
       JSON.stringify(readPolicy),
       JSON.stringify(exportPolicy),
       JSON.stringify(filesPolicy),
@@ -100,6 +112,7 @@ export function createArticle(actor, input, meta = {}) {
       now
     );
   const id = Number(result.lastInsertRowid);
+  if (resolvedTagIds.length) replaceArticleTags(id, resolvedTagIds, actor.id, input.unit_id);
   audit({
     actor,
     action: 'article.created',
@@ -123,7 +136,6 @@ export function updateArticleDraft(actor, article, input, meta = {}) {
   const title = input.title !== undefined ? safeArticleTitle(input.title) : article.title;
   const summary = input.summary !== undefined ? safeArticleSummary(input.summary) : article.summary;
   const content = input.content !== undefined ? safeArticleContent(input.content) : article.content;
-  const tags = input.tags !== undefined ? parseTags(input.tags) : parseJson(article.tags, []);
   let readPolicy = parseJson(article.read_policy, { level: 'all' });
   let exportPolicy = parseJson(article.export_policy, { level: 'unit' });
   let filesPolicy = parseJson(article.files_policy, { level: 'unit' });
@@ -152,10 +164,14 @@ export function updateArticleDraft(actor, article, input, meta = {}) {
     if (!allowed) throw new HttpError(403, 'FORBIDDEN', 'Недостаточно прав для перемещения статьи в это подразделение');
     unitId = newUnit;
   }
+  const finalTagIds =
+    input.tag_ids !== undefined || input.tags !== undefined
+      ? resolveTagInputForUnit(actor, unitId, input, { existingIds: getArticleTagIds(article.id) })
+      : filterIdsForUnit(getArticleTagIds(article.id), unitId);
   const now = nowIso();
   getDb()
     .prepare(
-      `UPDATE articles SET unit_id = ?, title = ?, summary = ?, content = ?, tags = ?,
+      `UPDATE articles SET unit_id = ?, title = ?, summary = ?, content = ?,
        read_policy = ?, export_policy = ?, files_policy = ?, updated_at = ? WHERE id = ?`
     )
     .run(
@@ -163,13 +179,13 @@ export function updateArticleDraft(actor, article, input, meta = {}) {
       title,
       summary,
       content,
-      JSON.stringify(tags),
       JSON.stringify(readPolicy),
       JSON.stringify(exportPolicy),
       JSON.stringify(filesPolicy),
       now,
       article.id
     );
+  replaceArticleTags(article.id, finalTagIds ?? [], actor.id, unitId);
   audit({
     actor,
     action: 'article.updated',
@@ -403,7 +419,6 @@ export function directEditPublished(actor, article, input, meta = {}) {
   const title = input.title !== undefined ? safeArticleTitle(input.title) : article.title;
   const summary = input.summary !== undefined ? safeArticleSummary(input.summary) : article.summary;
   const content = input.content !== undefined ? safeArticleContent(input.content) : article.content;
-  const tags = input.tags !== undefined ? parseTags(input.tags) : parseJson(article.tags, []);
   let unitId = article.unit_id;
   if (input.unit_id !== undefined && Number(input.unit_id) !== article.unit_id) {
     const index = listAllUnitsIndex();
@@ -425,10 +440,15 @@ export function directEditPublished(actor, article, input, meta = {}) {
       unitId = newUnit;
     } else throw new HttpError(403, 'FORBIDDEN', 'Недостаточно прав для перемещения статьи');
   }
+  const finalTagIds =
+    input.tag_ids !== undefined || input.tags !== undefined
+      ? resolveTagInputForUnit(actor, unitId, input, { existingIds: getArticleTagIds(article.id) })
+      : filterIdsForUnit(getArticleTagIds(article.id), unitId);
   const now = nowIso();
   db.prepare(
-    `UPDATE articles SET unit_id = ?, title = ?, summary = ?, content = ?, tags = ?, updated_at = ? WHERE id = ?`
-  ).run(unitId, title, summary, content, JSON.stringify(tags), now, article.id);
+    `UPDATE articles SET unit_id = ?, title = ?, summary = ?, content = ?, updated_at = ? WHERE id = ?`
+  ).run(unitId, title, summary, content, now, article.id);
+  replaceArticleTags(article.id, finalTagIds ?? [], actor.id, unitId);
   const updated = getArticle(article.id);
   const res = recordPublishedRevision(updated, actor.id, {
     eventType: 'update',
@@ -453,23 +473,34 @@ export function createOrUpdateProposal(actor, article, input, meta = {}) {
   const title = input.title !== undefined ? safeArticleTitle(input.title) : article.title;
   const summary = input.summary !== undefined ? safeArticleSummary(input.summary) : article.summary;
   const content = input.content !== undefined ? safeArticleContent(input.content) : article.content;
-  const tags = input.tags !== undefined ? parseTags(input.tags) : parseJson(article.tags, []);
   const comment = stringField(input.comment ?? '', { field: 'Комментарий к правке', max: 1000 });
   const now = nowIso();
   const existing = db.prepare("SELECT * FROM edit_proposals WHERE article_id = ? AND proposer_id = ? AND status = 'pending'").get(article.id, actor.id);
+  let finalTagIds;
+  if (input.tag_ids !== undefined || input.tags !== undefined) {
+    finalTagIds = resolveTagInputForUnit(actor, article.unit_id, input, { existingIds: getArticleTagIds(article.id) }) ?? [];
+  } else if (existing) {
+    const existingIds = parseJson(existing.tag_ids, []);
+    finalTagIds = existingIds.length
+      ? validateTagIdsForUnit(article.unit_id, existingIds)
+      : validateTagIdsForUnit(article.unit_id, resolveLegacyTagNames(actor, article.unit_id, parseJson(existing.tags, [])));
+  } else {
+    finalTagIds = getArticleTagIds(article.id);
+  }
+  const tagNames = getTagNamesByIds(finalTagIds);
   let id;
   if (existing) {
     db.prepare(
-      `UPDATE edit_proposals SET title = ?, summary = ?, content = ?, tags = ?, comment = ?, created_at = ? WHERE id = ?`
-    ).run(title, summary, content, JSON.stringify(tags), comment, now, existing.id);
+      `UPDATE edit_proposals SET title = ?, summary = ?, content = ?, tags = ?, tag_ids = ?, comment = ?, created_at = ? WHERE id = ?`
+    ).run(title, summary, content, JSON.stringify(tagNames), JSON.stringify(finalTagIds), comment, now, existing.id);
     id = existing.id;
   } else {
     const res = db
       .prepare(
-        `INSERT INTO edit_proposals (article_id, proposer_id, title, summary, content, tags, comment, status, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
+        `INSERT INTO edit_proposals (article_id, proposer_id, title, summary, content, tags, tag_ids, comment, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
       )
-      .run(article.id, actor.id, title, summary, content, JSON.stringify(tags), comment, now);
+      .run(article.id, actor.id, title, summary, content, JSON.stringify(tagNames), JSON.stringify(finalTagIds), comment, now);
     id = Number(res.lastInsertRowid);
   }
   audit({
@@ -500,10 +531,16 @@ export function approveProposal(actor, proposal, comment, meta = {}) {
   const cleanComment = stringField(comment ?? '', { field: 'Комментарий', max: 1000 }) || null;
   const now = nowIso();
   const db = getDb();
+  const proposalTagIds = parseJson(proposal.tag_ids, []);
+  const finalTagIds = validateTagIdsForUnit(
+    article.unit_id,
+    proposalTagIds.length ? proposalTagIds : resolveLegacyTagNames(actor, article.unit_id, parseJson(proposal.tags, []))
+  );
   tx(() => {
     db.prepare(
-      `UPDATE articles SET title = ?, summary = ?, content = ?, tags = ?, updated_at = ? WHERE id = ?`
-    ).run(proposal.title, proposal.summary, proposal.content, proposal.tags, now, article.id);
+      `UPDATE articles SET title = ?, summary = ?, content = ?, updated_at = ? WHERE id = ?`
+    ).run(proposal.title, proposal.summary, proposal.content, now, article.id);
+    replaceArticleTags(article.id, finalTagIds, actor.id, article.unit_id);
   });
   const updatedArticle = getArticle(article.id);
   const res = recordPublishedRevision(updatedArticle, actor.id, { eventType: 'update', changeNote: proposal.comment }, meta);
@@ -582,7 +619,9 @@ export function articleDetailFor(actor, articleId) {
   const supervisorId = article.status === 'pending' ? supervisorUserId(author, index) : null;
   const moderator = reviewer ?? (supervisorId ? getUser(supervisorId) : null);
   const permissions = permissionsForArticle(actor, article, author, index);
-  const tags = parseJson(article.tags, []);
+  const tagRefs = getArticleTagRefs(article.id);
+  const tagIds = tagRefs.map((tag) => tag.id);
+  const tags = tagRefs.map((tag) => tag.name);
   const readPolicy = parseJson(article.read_policy, { level: 'all' });
   const exportPolicy = parseJson(article.export_policy, { level: 'unit' });
   const filesPolicy = parseJson(article.files_policy, { level: 'unit' });
@@ -610,6 +649,8 @@ export function articleDetailFor(actor, articleId) {
       summary: article.summary,
       content: article.content,
       tags,
+      tag_ids: tagIds,
+      tag_refs: tagRefs,
       status: article.status,
       created_at: article.created_at,
       updated_at: article.updated_at,
@@ -639,19 +680,29 @@ export function articleDetailFor(actor, articleId) {
         owner_unit: unit?.name ?? '',
       },
       attachments,
-      proposal: pendingProposal
-        ? {
+      proposal: (() => {
+        if (!pendingProposal) return null;
+        let proposalTagIds = parseJson(pendingProposal.tag_ids, []);
+        if (!proposalTagIds.length) {
+          const names = parseJson(pendingProposal.tags, []);
+          proposalTagIds = resolveLegacyTagNames(actor, article.unit_id, names);
+        }
+        const proposalTagRefs = getTagRefsByIds(proposalTagIds);
+        const proposalTagNames = proposalTagRefs.length ? proposalTagRefs.map((t) => t.name) : parseJson(pendingProposal.tags, []);
+        return {
             id: pendingProposal.id,
             proposer_id: pendingProposal.proposer_id,
             proposer_name: pendingProposal.proposer_name,
             title: pendingProposal.title,
             summary: pendingProposal.summary,
             content: pendingProposal.content,
-            tags: parseJson(pendingProposal.tags, []),
+            tags: proposalTagNames,
+            tag_ids: proposalTagIds,
+            tag_refs: proposalTagRefs,
             comment: pendingProposal.comment,
             created_at: pendingProposal.created_at,
-          }
-        : null,
+          };
+      })(),
     },
     permissions,
   };
@@ -662,6 +713,7 @@ export function articleCard(article, index = null) {
   const author = getUser(article.author_id);
   const unit = idx.byId.get(article.unit_id);
   const summary = article.summary || '';
+  const tagRefs = getArticleTagRefs(article.id);
   return {
     id: article.id,
     title: article.title,
@@ -673,7 +725,9 @@ export function articleCard(article, index = null) {
     author_id: article.author_id,
     author_name: author?.full_name ?? 'Неизвестный автор',
     author_title: author?.title ?? '',
-    tags: parseJson(article.tags, []),
+    tags: tagRefs.length ? tagRefs.map((tag) => tag.name) : parseJson(article.tags, []),
+    tag_ids: tagRefs.map((tag) => tag.id),
+    tag_refs: tagRefs,
     published_at: article.published_at,
     first_published_at: article.first_published_at,
     created_at: article.created_at,

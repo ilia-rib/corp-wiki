@@ -1,7 +1,7 @@
 import { api, apiUpload, downloadWithToast } from '../api.js';
 import {
   icon, esc, fmtDate, formatBytes, openModal, confirmDialog, toast, copyText, debounce,
-  POLICY_LABELS, UNIT_TYPE_LABELS, unitTypeLabel,
+  POLICY_LABELS, UNIT_TYPE_LABELS, unitTypeLabel, tagChip,
 } from '../ui.js';
 import { renderMarkdown } from '../markdown.js';
 
@@ -149,6 +149,49 @@ function aiModal(defaults) {
   });
 }
 
+function openLocalTagModal({ unitId, unitName, onCreated }) {
+  openModal({
+    title: 'Новая локальная метка',
+    subtitle: `Метка будет действовать только в подразделении «${unitName}» и сможет сочетаться с глобальными.`,
+    size: 'narrow',
+    body: `<form id="local-tag-form" class="form-grid" novalidate>
+      <div class="field-error" id="local-tag-error" hidden></div>
+      <div class="field"><label class="field-label" for="local-tag-name">Название метки <span class="required">*</span></label><input class="input" id="local-tag-name" maxlength="40" placeholder="Например, Регламент отдела" autocomplete="off" required><span class="field-hint">От 2 до 40 символов. Название не должно совпадать с глобальной меткой или другой локальной меткой этого подразделения.</span></div>
+      <div class="field"><label class="field-label" for="local-tag-desc">Описание <span style="font-weight:400;color:#8a96a8">(необязательно)</span></label><textarea class="textarea" id="local-tag-desc" maxlength="300" style="min-height:68px" placeholder="Для каких материалов использовать метку…"></textarea></div>
+    </form>`,
+    footer: `<button type="button" class="btn btn-secondary" data-modal-close>Отмена</button><button type="submit" form="local-tag-form" class="btn btn-primary" id="local-tag-submit">${icon('plus')} Создать и выбрать</button>`,
+    onMount(modal) {
+      const form = modal.body.querySelector('#local-tag-form');
+      const nameEl = modal.body.querySelector('#local-tag-name');
+      const descEl = modal.body.querySelector('#local-tag-desc');
+      const errEl = modal.body.querySelector('#local-tag-error');
+      const submitBtn = modal.footer.querySelector('#local-tag-submit');
+      nameEl.focus();
+      let busy = false;
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (busy) return;
+        errEl.hidden = true;
+        const name = nameEl.value.trim();
+        if (name.length < 2) { errEl.hidden = false; errEl.textContent = 'Укажите название метки (минимум 2 символа)'; nameEl.focus(); return; }
+        busy = true;
+        const original = submitBtn.innerHTML;
+        submitBtn.disabled = true; submitBtn.innerHTML = '<span class="spinner sm light"></span>Создаём…';
+        try {
+          const res = await api('/api/tags', { method: 'POST', body: { name, description: descEl.value.trim(), scope: 'local', unit_id: unitId } });
+          modal.close();
+          toast(`Локальная метка «${res.item.name}» создана и выбрана`, 'success');
+          onCreated(res.item);
+        } catch (err) {
+          busy = false;
+          submitBtn.disabled = false; submitBtn.innerHTML = original;
+          errEl.hidden = false; errEl.textContent = err.message;
+        }
+      });
+    },
+  });
+}
+
 export async function render(ctx) {
   const { user, nav: ctxNav } = ctx;
   const units = ctxNav?.units || [];
@@ -176,11 +219,13 @@ export async function render(ctx) {
     effectiveMode = detail.article.status === 'published' ? 'direct_published' : 'working';
   }
 
-  const [directoryRes, aiStatus] = await Promise.all([
+  const [directoryRes, aiStatus, tagsRes] = await Promise.all([
     api('/api/directory').catch(() => ({ items: [] })),
     api('/api/ai/status').catch(() => ({ enabled: false })),
+    api('/api/tags').catch(() => ({ items: [] })),
   ]);
   const directory = directoryRes.items || [];
+  const allTags = tagsRes.items || [];
   const allowedUnits = allowedUnitsFor(user, units);
   if (!units.length) {
     return {
@@ -208,10 +253,10 @@ export async function render(ctx) {
   const sourceArticle = detail?.article || null;
   const proposal = effectiveMode === 'proposal' && sourceArticle?.proposal ? sourceArticle.proposal : null;
   const base = proposal
-    ? { title: proposal.title, summary: proposal.summary, content: proposal.content, tags: proposal.tags || [], unit_id: sourceArticle.unit_id }
+    ? { title: proposal.title, summary: proposal.summary, content: proposal.content, tag_ids: proposal.tag_ids || [], unit_id: sourceArticle.unit_id }
     : sourceArticle
-      ? { title: sourceArticle.title, summary: sourceArticle.summary, content: sourceArticle.content, tags: sourceArticle.tags || [], unit_id: sourceArticle.unit_id }
-      : { title: '', summary: '', content: '', tags: [], unit_id: null };
+      ? { title: sourceArticle.title, summary: sourceArticle.summary, content: sourceArticle.content, tag_ids: sourceArticle.tag_ids || [], unit_id: sourceArticle.unit_id }
+      : { title: '', summary: '', content: '', tag_ids: [], unit_id: null };
   const defaultUnits = [...allowedUnits];
   let initialUnitId = base.unit_id;
   if (effectiveMode === 'new') {
@@ -252,7 +297,6 @@ export async function render(ctx) {
     units,
     directory,
   })).join('');
-  const tagsValue = (base.tags || []).join(', ');
   const attachments = sourceArticle?.attachments || [];
   const attachmentsAllowed = !effectiveMode || effectiveMode !== 'proposal';
 
@@ -343,9 +387,19 @@ export async function render(ctx) {
                 ${effectiveMode === 'proposal' ? '<span class="field-hint">Подразделение опубликованной статьи не меняется в предложении.</span>' : '<span class="field-hint">Статья появится в разделе выбранного подразделения.</span>'}
               </div>
               <div class="field">
-                <label class="field-label" for="editor-tags">Метки</label>
-                <input class="input" id="editor-tags" type="text" maxlength="500" placeholder="инструкция, регламент, онбординг" value="${esc(tagsValue)}" autocomplete="off">
-                <span class="field-hint">Через запятую, до 12 меток. Они помогают искать статьи.</span>
+                <div class="editor-label-row">
+                  <label class="field-label">Метки</label>
+                  <span class="muted" style="font-size:10.5px">до 20, глобальные + локальные</span>
+                </div>
+                <div class="editor-selected-tags" id="editor-selected-tags"></div>
+                <div class="tag-picker">
+                  <div class="search-field tag-picker-search">${icon('search')}<input class="input" id="editor-tag-search" type="search" placeholder="Найти метку…" autocomplete="off" aria-label="Поиск метки"></div>
+                  <div id="editor-tag-options" class="tag-picker-options"></div>
+                </div>
+                <div class="editor-label-row" style="margin:7px 0 0">
+                  <button type="button" class="link-btn" id="editor-add-local-tag" style="font-size:11.5px;display:inline-flex;align-items:center;gap:4px">${icon('plus')} Создать локальную метку отдела</button>
+                </div>
+                <span class="field-hint">Глобальные метки доступны везде; локальные — только в выбранном подразделении. Метки можно сочетать.</span>
               </div>
             </div>
           </div>
@@ -372,9 +426,12 @@ export async function render(ctx) {
       const titleEl = root.querySelector('#editor-title');
       const summaryEl = root.querySelector('#editor-summary');
       const contentEl = root.querySelector('#editor-content');
-      const tagsEl = root.querySelector('#editor-tags');
       const unitEl = root.querySelector('#editor-unit');
       const commentEl = root.querySelector('#editor-comment');
+      const selectedTagsEl = root.querySelector('#editor-selected-tags');
+      const tagSearchEl = root.querySelector('#editor-tag-search');
+      const tagOptionsEl = root.querySelector('#editor-tag-options');
+      const addLocalTagBtn = root.querySelector('#editor-add-local-tag');
       const previewEl = root.querySelector('#editor-preview');
       const panesEl = root.querySelector('#editor-panes');
       const saveStateEl = root.querySelector('#editor-save-state');
@@ -388,6 +445,8 @@ export async function render(ctx) {
 
       let currentId = id;
       let currentAttachments = attachments.map((a) => ({ ...a }));
+      let selectedTagIds = new Set((base.tag_ids || []).map(Number));
+      let tagSearchQuery = '';
       let dirty = false;
       let busy = false;
 
@@ -395,7 +454,7 @@ export async function render(ctx) {
         title: titleEl.value.trim(),
         summary: summaryEl.value.trim(),
         content: contentEl.value,
-        tags: tagsEl.value.split(',').map((t) => t.trim().replace(/^#+/, '')).filter(Boolean),
+        tag_ids: [...selectedTagIds],
         unit_id: unitEl?.value ? Number(unitEl.value) : initialUnitId,
         comment: commentEl?.value.trim() || '',
       });
@@ -421,11 +480,88 @@ export async function render(ctx) {
       const markDirty = () => { dirty = true; saveStateEl.textContent = 'Есть несохранённые изменения'; };
       titleEl.addEventListener('input', markDirty);
       summaryEl.addEventListener('input', markDirty);
-      tagsEl.addEventListener('input', markDirty);
-      unitEl?.addEventListener('change', markDirty);
+      unitEl?.addEventListener('change', () => { markDirty(); renderTagPicker(); });
       commentEl?.addEventListener('input', markDirty);
       contentEl.addEventListener('input', () => { markDirty(); updatePreviewDebounced(); });
       titleEl.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); contentEl.focus(); } });
+
+      // Метки: глобальные + локальные метки выбранного подразделения.
+      const currentUnitId = () => (unitEl?.value ? Number(unitEl.value) : initialUnitId);
+      const currentUnit = () => units.find((u) => u.id === currentUnitId()) || null;
+      const tagById = (tagId) => allTags.find((tag) => tag.id === Number(tagId)) || null;
+      const collator = new Intl.Collator('ru');
+      function ensureSelectedTagsValid() {
+        for (const tagId of [...selectedTagIds]) {
+          const tag = tagById(tagId);
+          if (!tag || (tag.scope === 'local' && tag.unit_id !== currentUnitId())) selectedTagIds.delete(tagId);
+        }
+      }
+      function tagOptionHtml(tag) {
+        return `<label class="tag-option"><input type="checkbox" value="${tag.id}" data-tag-check ${selectedTagIds.has(tag.id) ? 'checked' : ''}><span class="tag tag-${tag.scope === 'local' ? 'local' : 'global'}">${esc(tag.name)}</span><span class="tag-option-scope">${tag.scope === 'local' ? 'локальная' : 'глобальная'}</span></label>`;
+      }
+      function renderTagPicker() {
+        if (!selectedTagsEl || !tagOptionsEl) return;
+        ensureSelectedTagsValid();
+        const available = allTags.filter((tag) => tag.scope !== 'local' || tag.unit_id === currentUnitId());
+        const selectedRefs = [...selectedTagIds].map(tagById).filter(Boolean).sort((a, b) => {
+          if ((a.scope === 'local') !== (b.scope === 'local')) return a.scope === 'local' ? 1 : -1;
+          return collator.compare(a.name, b.name);
+        });
+        selectedTagsEl.innerHTML = selectedRefs.length
+          ? selectedRefs.map((tag) => `<span class="editor-selected-tag">${tagChip(tag)}<button type="button" class="tag-remove" data-unselect-tag="${tag.id}" aria-label="Убрать метку ${esc(tag.name)}" title="Убрать метку">${icon('x')}</button></span>`).join('')
+          : '<span class="editor-selected-tags-empty">Метки не выбраны</span>';
+        const seq = tagSearchQuery.trim().toLocaleLowerCase('ru-RU');
+        const matches = available.filter((tag) => !seq || tag.name.toLocaleLowerCase('ru-RU').includes(seq));
+        const globals = matches.filter((tag) => tag.scope !== 'local').sort((a, b) => collator.compare(a.name, b.name));
+        const locals = matches.filter((tag) => tag.scope === 'local').sort((a, b) => collator.compare(a.name, b.name));
+        let optionsHtml = '';
+        if (globals.length) optionsHtml += '<div class="tag-option-group">Глобальные метки</div>' + globals.map(tagOptionHtml).join('');
+        if (locals.length) optionsHtml += `<div class="tag-option-group">Локальные · ${esc(currentUnit()?.name || 'подразделение')}</div>` + locals.map(tagOptionHtml).join('');
+        if (!optionsHtml) {
+          optionsHtml = `<div class="tag-options-empty">${available.length ? 'Метки по запросу не найдены. Измените запрос.' : 'Меток пока нет. Создайте локальную метку отдела или попросите администратора добавить глобальные.'}</div>`;
+        }
+        tagOptionsEl.innerHTML = optionsHtml;
+      }
+      const renderTagPickerDebounced = debounce(renderTagPicker, 90);
+      tagSearchEl?.addEventListener('input', () => { tagSearchQuery = tagSearchEl.value; renderTagPickerDebounced(); });
+      tagOptionsEl?.addEventListener('change', (event) => {
+        const checkbox = event.target.closest('[data-tag-check]');
+        if (!checkbox) return;
+        const tagId = Number(checkbox.value);
+        if (checkbox.checked) {
+          if (selectedTagIds.size >= 20) {
+            checkbox.checked = false;
+            toast('К статье можно применить не более 20 меток', 'error');
+            return;
+          }
+          selectedTagIds.add(tagId);
+        } else selectedTagIds.delete(tagId);
+        markDirty();
+        renderTagPicker();
+      });
+      selectedTagsEl?.addEventListener('click', (event) => {
+        const btn = event.target.closest('[data-unselect-tag]');
+        if (!btn) return;
+        selectedTagIds.delete(Number(btn.dataset.unselectTag));
+        markDirty();
+        renderTagPicker();
+      });
+      addLocalTagBtn?.addEventListener('click', () => {
+        const unit = currentUnit();
+        if (!unit) { toast('Сначала выберите подразделение для статьи', 'error'); return; }
+        openLocalTagModal({
+          unitId: unit.id,
+          unitName: unit.name,
+          onCreated(tag) {
+            allTags.push(tag);
+            selectedTagIds.add(tag.id);
+            tagSearchQuery = '';
+            if (tagSearchEl) tagSearchEl.value = '';
+            markDirty();
+            renderTagPicker();
+          },
+        });
+      });
 
       // Политики: показ/скрытие кастомных полей.
       root.querySelectorAll('[data-policy-select]').forEach((select) => {
@@ -639,7 +775,7 @@ export async function render(ctx) {
           }
           return null;
         }
-        const payload = { title: state.title, summary: state.summary, content: state.content, tags: state.tags };
+        const payload = { title: state.title, summary: state.summary, content: state.content, tag_ids: state.tag_ids };
         if (effectiveMode === 'proposal') {
           payload.comment = state.comment;
         } else {
@@ -745,6 +881,7 @@ export async function render(ctx) {
       });
 
       paintAttachments();
+      renderTagPicker();
       updatePreview();
       if (effectiveMode === 'proposal' && proposal) saveStateEl.textContent = 'Загружено предложение';
     },

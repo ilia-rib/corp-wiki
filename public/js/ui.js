@@ -76,6 +76,7 @@ const ICONS = {
   'circle': '<circle cx="12" cy="12" r="9"/>',
   'ban': '<circle cx="12" cy="12" r="9.5"/><path d="m5.5 5.5 13 13"/>',
   'history': '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
+  tag: '<path d="M20.6 13.4 12 22l-9-9V3h10l7.6 7.6a2 2 0 0 1 0 2.8Z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
 };
 
 export function icon(name, cls = '') {
@@ -385,7 +386,8 @@ export function renderError(err) {
 }
 
 export function articleRowCard(article, { query = '' } = {}) {
-  const tags = (article.tags || []).slice(0, 5).map((t) => `<span class="tag">${esc(t)}</span>`).join('');
+  const refs = (article.tag_refs?.length ? article.tag_refs : (article.tags || []).map((name) => ({ name, scope: 'global' }))).slice(0, 6);
+  const tags = refs.map((t) => tagChip(t)).join('');
   const title = query ? highlight(article.title, query) : esc(article.title);
   const summary = query ? highlight(article.summary || 'Материал без краткого описания', query) : esc(article.summary || 'Материал без краткого описания');
   return `<a class="article-row-card" href="/article/${article.id}" data-link>
@@ -402,6 +404,115 @@ export function articleRowCard(article, { query = '' } = {}) {
     </div>
     <span class="article-row-chevron">${icon('chevron-right')}</span>
   </a>`;
+}
+
+export function tagScopeTitle(tag) {
+  if (tag?.scope === 'local') return `Локальная метка${tag.unit_name ? ` · ${tag.unit_name}` : ''}`;
+  return 'Глобальная метка';
+}
+
+/** Метка статьи. С link=true превращается в ссылку на отфильтрованный каталог. */
+export function tagChip(tag, { link = false } = {}) {
+  const scope = tag?.scope === 'local' ? 'local' : 'global';
+  const title = `${tagScopeTitle(tag)}${tag?.description ? ` — ${tag.description}` : ''}`;
+  const cls = `tag tag-${scope}${link ? ' tag-link' : ''}`;
+  if (link && tag?.id) {
+    return `<a class="${cls}" href="/articles?tag_ids=${encodeURIComponent(tag.id)}" data-link title="${esc(title)}">${esc(tag.name)}</a>`;
+  }
+  return `<span class="${cls}" title="${esc(title)}">${esc(tag.name)}</span>`;
+}
+
+export function activeTagChipsHtml(ids, tags) {
+  return (ids || []).map((id) => {
+    const tag = (tags || []).find((t) => t.id === Number(id));
+    if (!tag) {
+      return `<span class="active-tag-chip"><span class="tag">#${esc(id)}</span><button type="button" class="tag-remove" data-remove-tag="${esc(id)}" aria-label="Убрать метку ${esc(id)}">${icon('x')}</button></span>`;
+    }
+    return `<span class="active-tag-chip">${tagChip(tag)}<button type="button" class="tag-remove" data-remove-tag="${tag.id}" aria-label="Убрать метку ${esc(tag.name)}">${icon('x')}</button></span>`;
+  }).join('');
+}
+
+/**
+ * Модальное окно выбора нескольких меток с режимом «все выбранные / любая».
+ * tags — полный или заранее ограниченный список меток; onApply получает {tag_ids, tag_mode}.
+ */
+export function openTagFilterModal({ tags = [], selected = [], mode = 'all', title = 'Фильтр по меткам', description = '', onApply }) {
+  const selectedSet = new Set((selected || []).map(Number));
+  const collator = new Intl.Collator('ru');
+  const globals = tags.filter((t) => t.scope !== 'local').sort((a, b) => collator.compare(a.name, b.name));
+  const locals = tags.filter((t) => t.scope === 'local');
+  const localGroups = new Map();
+  for (const tag of locals) {
+    const key = `${tag.unit_id ?? 0}`;
+    if (!localGroups.has(key)) localGroups.set(key, { unit_name: tag.unit_name || 'Локальные метки', items: [] });
+    localGroups.get(key).items.push(tag);
+  }
+  const groups = [...localGroups.values()].sort((a, b) => collator.compare(a.unit_name, b.unit_name));
+  for (const group of groups) group.items.sort((a, b) => collator.compare(a.name, b.name));
+  const checkbox = (tag) => `<label class="tag-check" data-tag-search="${esc(tag.name.toLocaleLowerCase('ru-RU'))}">
+    <input type="checkbox" value="${tag.id}" ${selectedSet.has(tag.id) ? 'checked' : ''}>
+    ${tagChip(tag)}
+    <span class="tag-scope-note">${tag.scope === 'local' ? esc(tag.unit_name || 'подразделение') : 'глобальная'}</span>
+  </label>`;
+  const groupsHtml = `${globals.length ? `<div class="tag-filter-group"><div class="tag-filter-group-title">${icon('layers')} Глобальные метки</div><div class="tag-check-grid">${globals.map(checkbox).join('')}</div></div>` : ''}
+    ${groups.map((g) => `<div class="tag-filter-group"><div class="tag-filter-group-title">${icon('building')} ${esc(g.unit_name)}</div><div class="tag-check-grid">${g.items.map(checkbox).join('')}</div></div>`).join('')}`;
+  openModal({
+    title: esc(title),
+    subtitle: esc(description || 'Отметьте одну или несколько меток. Глобальные и локальные метки можно сочетать.'),
+    size: 'wide',
+    body: `<form id="tag-filter-form" class="form-grid" novalidate>
+      <div class="tag-filter-top">
+        <div class="field" style="max-width:220px">
+          <label class="field-label" for="tag-filter-mode">Совпадение меток</label>
+          <select class="select" id="tag-filter-mode">
+            <option value="all" ${mode !== 'any' ? 'selected' : ''}>Все выбранные</option>
+            <option value="any" ${mode === 'any' ? 'selected' : ''}>Любая из выбранных</option>
+          </select>
+        </div>
+        <div class="field grow">
+          <label class="field-label" for="tag-filter-search">Найти метку</label>
+          <div class="search-field">${icon('search')}<input class="input" id="tag-filter-search" type="search" placeholder="Название метки…" autocomplete="off"></div>
+        </div>
+      </div>
+      <div class="tag-filter-groups" id="tag-filter-groups">${groupsHtml || '<div class="empty-state" style="padding:24px 10px"><p style="margin:0">Доступных меток пока нет.</p></div>'}</div>
+      <div class="tag-filter-empty" id="tag-filter-empty" hidden>Метки по этому запросу не найдены.</div>
+    </form>`,
+    footer: `<button type="button" class="btn btn-ghost" id="tag-filter-clear">${icon('refresh')} Сбросить метки</button><button type="button" class="btn btn-secondary" data-modal-close>Отмена</button><button type="submit" form="tag-filter-form" class="btn btn-primary" id="tag-filter-apply">${icon('filter')} Применить</button>`,
+    onMount(modal) {
+      const form = modal.body.querySelector('#tag-filter-form');
+      const searchEl = modal.body.querySelector('#tag-filter-search');
+      const groupsEl = modal.body.querySelector('#tag-filter-groups');
+      const emptyEl = modal.body.querySelector('#tag-filter-empty');
+      const clearBtn = modal.footer.querySelector('#tag-filter-clear');
+      const filterCheckboxes = () => {
+        const q = searchEl.value.trim().toLocaleLowerCase('ru-RU');
+        let visible = 0;
+        modal.body.querySelectorAll('.tag-filter-group').forEach((group) => {
+          let groupVisible = 0;
+          group.querySelectorAll('.tag-check').forEach((label) => {
+            const show = !q || String(label.dataset.tagSearch || '').includes(q);
+            label.hidden = !show;
+            if (show) { groupVisible += 1; visible += 1; }
+          });
+          group.hidden = groupVisible === 0;
+        });
+        emptyEl.hidden = visible > 0 || groupsEl.children.length === 0;
+      };
+      searchEl.addEventListener('input', filterCheckboxes);
+      clearBtn.addEventListener('click', () => {
+        modal.close();
+        onApply({ tag_ids: [], tag_mode: 'all' });
+      });
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const tag_ids = [...form.querySelectorAll('input[type="checkbox"]:checked')].map((el) => Number(el.value));
+        const tag_mode = modal.body.querySelector('#tag-filter-mode').value === 'any' ? 'any' : 'all';
+        modal.close();
+        onApply({ tag_ids, tag_mode });
+      });
+      searchEl.focus();
+    },
+  });
 }
 
 export function downloadNameFromArticle(article) {

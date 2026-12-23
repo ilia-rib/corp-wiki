@@ -1,7 +1,7 @@
 import { api, downloadWithToast } from '../api.js';
 import {
   icon, esc, avatar, fmtDate, fmtDateTime, unitTypeIcon, statusBadge,
-  openModal, confirmDialog, toast, formatBytes, STATUS_LABELS, POLICY_LABELS,
+  openModal, confirmDialog, toast, formatBytes, STATUS_LABELS, POLICY_LABELS, tagChip,
 } from '../ui.js';
 import { renderMarkdownDetailed, readingMinutes } from '../markdown.js';
 
@@ -294,7 +294,8 @@ export async function render(ctx) {
   if (p.can_delete) actions.push(`<button class="btn btn-ghost" type="button" data-action="delete" title="Удалить статью" aria-label="Удалить статью">${icon('trash')}</button>`);
 
   const statusSide = `<span class="status-pill status-${a.status}"><span class="status-dot"></span>${STATUS_LABELS[a.status] || a.status}</span>`;
-  const tagsHtml = a.tags.length ? `<div class="tag-list" style="margin-top:11px">${a.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : '';
+  const tagRefs = a.tag_refs?.length ? a.tag_refs : (a.tags || []).map((name) => ({ name, scope: 'global' }));
+  const tagsHtml = tagRefs.length ? `<div class="tag-list" style="margin-top:11px">${tagRefs.map((t) => tagChip(t, { link: true })).join('')}</div>` : '';
 
   const attachmentsHtml = a.attachments.length ? `
     <section class="aside-block" aria-label="Вложения">

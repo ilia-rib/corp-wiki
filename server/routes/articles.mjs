@@ -20,7 +20,6 @@ import {
   safeArticleContent,
   safeArticleSummary,
   safeArticleTitle,
-  parseTags,
   submitArticle,
   updateArticleDraft,
   withdrawArticle,
@@ -42,6 +41,7 @@ import { register } from '../router.mjs';
 import { sendJson } from '../api.mjs';
 import { HttpError, nowIso, parseJson, stringField, toInt } from '../util.mjs';
 import { stripMarkdown } from '../../public/js/markdown.js';
+import { getArticleTagRefs, parseTagIdsQuery } from '../tags.mjs';
 
 function loadArticleOr404(id) {
   const article = getArticle(id);
@@ -71,6 +71,21 @@ function normalizeAccessInput(body) {
 const ACCESS_KEYS = ['read_policy', 'export_policy', 'files_policy'];
 const CONTENT_KEYS = ['title', 'summary', 'content', 'tags', 'unit_id', 'change_note'];
 
+function filterRowsByTags(rows, tagIds, mode) {
+  if (!tagIds.length) return rows;
+  const links = getDb().prepare('SELECT article_id, tag_id FROM article_tags').all();
+  const byArticle = new Map();
+  for (const link of links) {
+    if (!byArticle.has(link.article_id)) byArticle.set(link.article_id, new Set());
+    byArticle.get(link.article_id).add(link.tag_id);
+  }
+  return rows.filter((article) => {
+    const set = byArticle.get(article.id);
+    if (!set) return false;
+    return mode === 'any' ? tagIds.some((id) => set.has(id)) : tagIds.every((id) => set.has(id));
+  });
+}
+
 register('GET', '/api/articles', async (ctx) => {
   const db = getDb();
   const index = listAllUnitsIndex();
@@ -84,6 +99,8 @@ register('GET', '/api/articles', async (ctx) => {
   const sort = String(ctx.url.searchParams.get('sort') ?? (mine ? 'updated' : 'recent'));
   const limit = Math.min(100, Math.max(1, toInt(ctx.url.searchParams.get('limit'), 30) ?? 30));
   const offset = Math.max(0, toInt(ctx.url.searchParams.get('offset'), 0) ?? 0);
+  const tagIds = parseTagIdsQuery(ctx.url.searchParams.get('tag_ids') || ctx.url.searchParams.get('tag_id'));
+  const tagMode = ctx.url.searchParams.get('tag_mode') === 'any' ? 'any' : 'all';
 
   let unitIds = null;
   if (unitFilter) {
@@ -106,6 +123,7 @@ register('GET', '/api/articles', async (ctx) => {
   }
   if (unitIds) rows = rows.filter((a) => unitIds.has(a.unit_id));
   if (authorFilter) rows = rows.filter((a) => a.author_id === authorFilter);
+  rows = filterRowsByTags(rows, tagIds, tagMode);
   if (q) {
     rows = rows.filter((a) => {
       const author = authorMap.get(a.author_id);
@@ -128,7 +146,7 @@ register('GET', '/api/articles', async (ctx) => {
     card.version = versionStmt.get(a.id).n;
     return card;
   });
-  sendJson(ctx.res, 200, { items, total, limit, offset });
+  sendJson(ctx.res, 200, { items, total, limit, offset, tag_ids: tagIds, tag_mode: tagMode });
 });
 
 register('GET', '/api/articles/:id', async (ctx) => {
@@ -374,7 +392,8 @@ register('POST', '/api/articles/:id/proposals', async (ctx) => {
   if (ctx.body.title !== undefined) input.title = safeArticleTitle(ctx.body.title);
   if (ctx.body.summary !== undefined) input.summary = safeArticleSummary(ctx.body.summary);
   if (ctx.body.content !== undefined) input.content = safeArticleContent(ctx.body.content);
-  if (ctx.body.tags !== undefined) input.tags = parseTags(ctx.body.tags);
+  if (ctx.body.tags !== undefined) input.tags = ctx.body.tags;
+  if (ctx.body.tag_ids !== undefined) input.tag_ids = ctx.body.tag_ids;
   input.comment = stringField(ctx.body.comment ?? '', { field: 'Комментарий к правке', max: 1000 });
   const proposal = createOrUpdateProposal(ctx.user, article, input, ctx.auditMeta);
   sendJson(ctx.res, 201, { proposal: { id: proposal.id, status: proposal.status, created_at: proposal.created_at }, ...articleDetailFor(ctx.user, article.id) });
@@ -492,9 +511,12 @@ register('GET', '/api/moderation', async (ctx) => {
 });
 
 register('GET', '/api/search', async (ctx) => {
-  const q = String(ctx.url.searchParams.get('q') ?? '').trim().slice(0, 120);
-  if (q.length < 2) {
-    sendJson(ctx.res, 200, { query: q, items: [], total: 0 });
+  const sp = ctx.url.searchParams;
+  const q = String(sp.get('q') ?? '').trim().replace(/^#+/, '').trim().slice(0, 120);
+  const tagIds = parseTagIdsQuery(sp.get('tag_ids') || sp.get('tag_id'));
+  const tagMode = sp.get('tag_mode') === 'any' ? 'any' : 'all';
+  if (q.length < 2 && tagIds.length === 0) {
+    sendJson(ctx.res, 200, { query: q, tag_ids: tagIds, tag_mode: tagMode, items: [], total: 0 });
     return;
   }
   const db = getDb();
@@ -506,21 +528,31 @@ register('GET', '/api/search', async (ctx) => {
   for (const article of rows) {
     const author = users.get(article.author_id);
     if (!author || !canViewArticle(ctx.user, article, author, index)) continue;
+    if (tagIds.length) {
+      const articleTagIds = new Set(getArticleTagRefs(article.id).map((tag) => tag.id));
+      const ok = tagMode === 'any' ? tagIds.some((id) => articleTagIds.has(id)) : tagIds.every((id) => articleTagIds.has(id));
+      if (!ok) continue;
+    }
     const unit = index.byId.get(article.unit_id);
-    const title = article.title.toLowerCase();
-    const summary = article.summary.toLowerCase();
-    const content = article.content.toLowerCase();
-    const tags = article.tags.toLowerCase();
-    const authorName = author.full_name.toLowerCase();
-    if (![title, summary, content, tags, authorName, (unit?.name ?? '').toLowerCase()].some((s) => s.includes(needle))) continue;
+    const tagRefs = getArticleTagRefs(article.id);
+    const tagNames = tagRefs.map((tag) => tag.name);
+    const tagHaystack = tagNames.join(' ').toLowerCase();
     let score = 0;
-    if (title.includes(needle)) score += 10;
-    if (title.startsWith(needle)) score += 5;
-    if (summary.includes(needle)) score += 4;
-    if (tags.includes(needle)) score += 2;
-    if (content.includes(needle)) score += 1;
+    if (q.length >= 2) {
+      const title = article.title.toLowerCase();
+      const summary = article.summary.toLowerCase();
+      const content = article.content.toLowerCase();
+      const authorName = author.full_name.toLowerCase();
+      if (![title, summary, content, tagHaystack, authorName, (unit?.name ?? '').toLowerCase()].some((s) => s.includes(needle))) continue;
+      if (title.includes(needle)) score += 10;
+      if (title.startsWith(needle)) score += 5;
+      if (summary.includes(needle)) score += 4;
+      if (tagNames.some((name) => name.toLowerCase() === needle)) score += 8;
+      else if (tagHaystack.includes(needle)) score += 3;
+      if (content.includes(needle)) score += 1;
+    }
     const plain = stripMarkdown(article.content);
-    const pos = plain.toLowerCase().indexOf(needle);
+    const pos = q.length >= 2 ? plain.toLowerCase().indexOf(needle) : -1;
     let snippet = '';
     if (pos >= 0) {
       const start = Math.max(0, pos - 70);
@@ -535,5 +567,5 @@ register('GET', '/api/search', async (ctx) => {
     });
   }
   results.sort((a, b) => b.score - a.score || String(b.first_published_at ?? '').localeCompare(String(a.first_published_at ?? '')));
-  sendJson(ctx.res, 200, { query: q, items: results.slice(0, 50), total: results.length });
+  sendJson(ctx.res, 200, { query: q, tag_ids: tagIds, tag_mode: tagMode, items: results.slice(0, 50), total: results.length });
 });

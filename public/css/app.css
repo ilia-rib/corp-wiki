@@ -954,6 +954,61 @@ dialog.modal.modal-narrow { width: min(440px, calc(100vw - 28px)); }
 @keyframes toastin { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 .noscript { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; padding: 30px; background: #fff; color: var(--ink); font: 16px var(--font); }
 
+/* ---------- Метки: глобальные, локальные, фильтры ---------- */
+.tag-global { background: #eef2f9; color: #4c5f7c; }
+.tag-local { background: #e7f5ef; color: #126b57; }
+.tag-link { text-decoration: none; cursor: pointer; transition: filter .12s, background .12s; }
+.tag-link:hover { text-decoration: none; filter: brightness(.95); }
+.active-tag-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 4px; }
+.active-tag-chip { display: inline-flex; align-items: center; gap: 1px; padding: 2px 3px 2px 2px; border-radius: 7px; background: #fff; border: 1px solid #dce5f0; box-shadow: 0 1px 1px rgba(20, 35, 60, .03); }
+.active-tag-chip .tag { background: transparent; padding: 2px 3px; font-weight: 600; }
+.tag-remove { display: inline-flex; align-items: center; justify-content: center; width: 19px; height: 19px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #8290a5; }
+.tag-remove:hover { background: #f0f3f8; color: var(--red); }
+.tag-remove svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.tag-filter-top { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 12px; }
+.tag-filter-top .field.grow { flex: 1 1 220px; min-width: 0; }
+.tag-filter-groups { display: flex; flex-direction: column; gap: 14px; max-height: 365px; overflow: auto; padding: 10px 6px 10px 2px; border-top: 1px solid #edf0f5; border-bottom: 1px solid #edf0f5; margin: 2px 0; scrollbar-width: thin; }
+.tag-filter-group-title { display: flex; align-items: center; gap: 6px; color: #6c7b91; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; margin-bottom: 6px; }
+.tag-filter-group-title svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.9; }
+.tag-check-grid { display: flex; flex-wrap: wrap; gap: 6px 8px; }
+.tag-check { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px 4px 6px; min-height: 30px; max-width: 100%; border: 1px solid #e1e8f1; background: #fbfcff; border-radius: 8px; cursor: pointer; }
+.tag-check:hover { border-color: #bccde7; background: #f7faff; }
+.tag-check input { width: 14px; height: 14px; margin: 0; flex: 0 0 auto; accent-color: var(--accent); }
+.tag-check .tag { background: transparent; padding: 0; white-space: normal; font-weight: 600; }
+.tag-scope-note { color: #94a0b2; font-size: 10px; line-height: 1.2; border-left: 1px solid #e2e8f0; padding-left: 5px; margin-left: 1px; max-width: 135px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag-filter-empty { color: var(--muted); font-size: 12px; text-align: center; padding: 7px 4px 2px; }
+.tag-picker { border: 1px solid #dce4ef; border-radius: 9px; background: #fbfcfe; padding: 8px; }
+.tag-picker-search { margin-bottom: 6px; }
+.tag-picker-search > svg { width: 14px; height: 14px; left: 9px; }
+.tag-picker-search > input { min-height: 31px; padding: 5px 8px 5px 29px; font-size: 12px; }
+.tag-picker-options { max-height: 185px; overflow: auto; display: flex; flex-direction: column; gap: 1px; scrollbar-width: thin; }
+.tag-option { display: flex; align-items: center; gap: 7px; padding: 4px 5px; border-radius: 6px; cursor: pointer; font-size: 12px; color: #40516a; }
+.tag-option:hover { background: #eef3fa; }
+.tag-option input { width: 14px; height: 14px; margin: 0; flex: 0 0 auto; accent-color: var(--accent); }
+.tag-option .tag { flex: 0 0 auto; padding: 1px 6px; font-size: 11px; }
+.tag-option-scope { margin-left: auto; color: #8d9bb0; font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 115px; }
+.tag-option-group { font-size: 10px; font-weight: 700; letter-spacing: .055em; text-transform: uppercase; color: #8c99ad; padding: 6px 4px 2px; }
+.tag-option-group:first-child { padding-top: 1px; }
+.tag-options-empty { color: #8e9baf; font-size: 11.5px; line-height: 1.45; padding: 8px 4px; }
+.editor-selected-tags { display: flex; flex-wrap: wrap; gap: 5px; min-height: 25px; margin-bottom: 7px; }
+.editor-selected-tag { display: inline-flex; align-items: center; gap: 1px; padding: 2px 3px 2px 2px; background: #fff; border: 1px solid #dbe4f0; border-radius: 7px; }
+.editor-selected-tag .tag { background: transparent; padding: 0 3px; }
+.editor-selected-tags-empty { color: #98a4b6; font-size: 11.5px; padding: 3px 0; }
+.tag-manage-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+.tag-manage-toolbar .tag-tabs { display: inline-flex; gap: 2px; padding: 3px; background: #e9eef5; border-radius: 8px; }
+.tag-manage-toolbar .tag-tabs button { border: 0; background: transparent; padding: 5px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; color: #62718a; }
+.tag-manage-toolbar .tag-tabs button.active { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(20, 35, 60, .12); }
+.scope-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 7px; font-size: 11.5px; font-weight: 600; white-space: nowrap; max-width: 260px; }
+.scope-badge svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.85; flex: 0 0 auto; }
+.scope-badge.global { background: #eef4ff; color: #2756b2; }
+.scope-badge.local { background: #e8f7f1; color: #0d735a; }
+.scope-badge span { overflow: hidden; text-overflow: ellipsis; }
+.tag-desc-cell { max-width: 330px; color: #65758b; font-size: 12px; line-height: 1.45; }
+.tag-usage-cell { white-space: nowrap; color: #51617a; font-variant-numeric: tabular-nums; }
+.tag-name-cell .tag { font-size: 12.5px; padding: 3px 8px; }
+.tag-form-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.tag-form-row > .field { flex: 1 1 180px; }
+
 /* ---------- Responsive ---------- */
 @media (max-width: 1240px) {
   .main { padding: 24px 24px 56px; }

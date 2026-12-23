@@ -779,6 +779,116 @@ test('КорпВики: полный сценарий API, прав и безо�
     assert.ok(all.data.capabilities.create.some((o) => o.role === 'admin' && o.unit_id === null));
   });
 
+  await t.test('метки: глобальные и локальные, сочетание, фильтрация и поиск по меткам', async () => {
+    const admin = state.admin;
+    const devHead = state.heads['head.dev'];
+    const devOne = state.devOne;
+    const ana = state.ana;
+    // Глобальную метку создаёт только администратор.
+    const g1 = await admin.post('/api/tags', { name: 'Критично', description: 'Важные для всей компании материалы' }, { expected: 201 });
+    assert.equal(g1.data.item.scope, 'global');
+    assert.equal(g1.data.item.unit_id, 0);
+    assert.equal(g1.data.item.can_manage, true);
+    const g2 = await admin.post('/api/tags', { name: 'Продукт' }, { expected: 201 });
+    await devHead.post('/api/tags', { scope: 'global', name: 'Нельзя глобально' }, { expected: 403 });
+    await devOne.post('/api/tags', { name: 'Тоже нельзя', unit_id: 0 }, { expected: 403 });
+    // Локальные метки: руководитель — для своего подразделения, сотрудник — для своего.
+    const l3 = await devHead.post('/api/tags', { name: 'Релиз', unit_id: state.u3.id }, { expected: 201 });
+    assert.equal(l3.data.item.scope, 'local');
+    assert.equal(l3.data.item.unit_id, state.u3.id);
+    assert.equal(l3.data.item.unit_name, state.u3Name);
+    const l4 = await ana.post('/api/tags', { name: 'Аналитика отдела', unit_id: state.u4.id }, { expected: 201 });
+    assert.equal(l4.data.item.scope, 'local');
+    await devHead.post('/api/tags', { name: 'Чужой отдел', unit_id: state.u4.id }, { expected: 403 });
+    await ana.post('/api/tags', { name: 'Чужой отдел', unit_id: state.u3.id }, { expected: 403 });
+    // Конфликты имён: глобальная и локальная метка не могут дублировать имя.
+    await admin.post('/api/tags', { name: 'критично' }, { expected: 409 });
+    await admin.post('/api/tags', { name: 'Критично', unit_id: state.u4.id }, { expected: 409 });
+    await devHead.post('/api/tags', { name: 'релиз', unit_id: state.u3.id }, { expected: 409 });
+    // Сотрудник может создавать локальные метки своего отдела, но не управлять чужими.
+    await ana.patch(`/api/tags/${l3.data.item.id}`, { name: 'Захват' }, { expected: 403 });
+    await devHead.patch(`/api/tags/${g1.data.item.id}`, { name: 'Захват' }, { expected: 403 });
+    await devOne.del(`/api/tags/${l4.data.item.id}`, { expected: 403 });
+    // Локальную метку другого отдела нельзя применить к статье.
+    const bad = await devOne.post('/api/articles', { unit_id: state.u3.id, title: 'Неверная область метки', summary: 'Проверка', content: '## Текст\n\nДостаточно длинный текст для проверки области действия меток.', tag_ids: [g1.data.item.id, l4.data.item.id] }, { expected: 400 });
+    assert.equal(bad.data.error.code, 'TAG_SCOPE_INVALID');
+    // Сочетание глобальной и локальной меток в статье отдела разработки.
+    const created = await devOne.post('/api/articles', { unit_id: state.u3.id, title: 'Материал с глобальной и локальной метками', summary: 'Проверка сочетания меток', content: '## Раздел\n\nТекст статьи с глобальной меткой и локальной меткой отдела, достаточный для публикации.', tag_ids: [g1.data.item.id, l3.data.item.id] }, { expected: 201 });
+    const artA = created.data.article.id;
+    assert.deepEqual(created.data.article.tag_ids.sort((a, b) => a - b), [g1.data.item.id, l3.data.item.id].sort((a, b) => a - b));
+    assert.ok(created.data.article.tags.includes('Критично') && created.data.article.tags.includes('Релиз'));
+    assert.ok(created.data.article.tag_refs.some((t) => t.scope === 'global' && t.name === 'Критично'));
+    assert.ok(created.data.article.tag_refs.some((t) => t.scope === 'local' && t.unit_id === state.u3.id && t.name === 'Релиз'));
+    await devOne.post(`/api/articles/${artA}/submit`, {}, { expected: 200 });
+    await devHead.post(`/api/articles/${artA}/approve`, { comment: 'Метки проставлены верно.' }, { expected: 200 });
+    // Вторая статья — в другом отделе, с глобальной и своей локальной меткой.
+    const createdB = await ana.post('/api/articles', { unit_id: state.u4.id, title: 'Материал аналитики с метками', summary: 'Вторая статья для фильтра', content: '## Раздел\n\nТекст статьи аналитики с глобальной меткой и локальной меткой отдела, достаточный для публикации.', tag_ids: [g1.data.item.id, l4.data.item.id] }, { expected: 201 });
+    const artB = createdB.data.article.id;
+    await ana.post(`/api/articles/${artB}/submit`, {}, { expected: 200 });
+    await state.heads['head.other'].post(`/api/articles/${artB}/approve`, { comment: 'Опубликовано.' }, { expected: 200 });
+    // Фильтрация по нескольким меткам: all требует обе, any — хотя бы одну.
+    const allBoth = await admin.get(`/api/articles?tag_ids=${g1.data.item.id},${l3.data.item.id}&tag_mode=all`, { expected: 200 });
+    const idsAll = allBoth.data.items.map((a) => a.id);
+    assert.ok(idsAll.includes(artA));
+    assert.ok(!idsAll.includes(artB));
+    const anyBoth = await admin.get(`/api/articles?tag_ids=${g1.data.item.id},${l3.data.item.id}&tag_mode=any`, { expected: 200 });
+    const idsAny = anyBoth.data.items.map((a) => a.id);
+    assert.ok(idsAny.includes(artA) && idsAny.includes(artB));
+    const onlyB = await admin.get(`/api/articles?tag_ids=${l4.data.item.id}&tag_mode=all`, { expected: 200 });
+    assert.ok(onlyB.data.items.some((a) => a.id === artB));
+    assert.ok(!onlyB.data.items.some((a) => a.id === artA));
+    const impossible = await admin.get(`/api/articles?tag_ids=${l3.data.item.id},${l4.data.item.id}&tag_mode=all`, { expected: 200 });
+    assert.ok(!impossible.data.items.some((a) => a.id === artA || a.id === artB));
+    // Поиск по названию метки и по хэштегу, а также поиск только по меткам.
+    const byTagName = await admin.get(`/api/search?q=${encodeURIComponent('Критично')}`, { expected: 200 });
+    assert.ok(byTagName.data.items.some((a) => a.id === artA));
+    assert.ok(byTagName.data.items.some((a) => a.id === artB));
+    const byHash = await admin.get(`/api/search?q=${encodeURIComponent('#Критично')}`, { expected: 200 });
+    assert.ok(byHash.data.items.some((a) => a.id === artA));
+    const tagOnly = await admin.get(`/api/search?tag_ids=${l3.data.item.id}`, { expected: 200 });
+    assert.ok(tagOnly.data.items.some((a) => a.id === artA));
+    assert.ok(!tagOnly.data.items.some((a) => a.id === artB));
+    const combinedSearch = await admin.get(`/api/search?q=${encodeURIComponent('метками')}&tag_ids=${g1.data.item.id}&tag_mode=all`, { expected: 200 });
+    assert.ok(combinedSearch.data.items.some((a) => a.id === artA));
+    // Список меток содержит область действия, использование и право управления.
+    const tags = await devOne.get('/api/tags', { expected: 200 });
+    const rowL3 = tags.data.items.find((t) => t.id === l3.data.item.id);
+    const rowL4 = tags.data.items.find((t) => t.id === l4.data.item.id);
+    assert.ok(rowL3 && rowL4);
+    assert.equal(rowL3.scope, 'local');
+    assert.ok(rowL3.usage_count >= 1);
+    assert.equal(rowL4.can_manage, false);
+    const headTags = await devHead.get('/api/tags', { expected: 200 });
+    assert.equal(headTags.data.items.find((t) => t.id === l3.data.item.id).can_manage, true);
+    assert.equal(headTags.data.items.find((t) => t.id === g1.data.item.id).can_manage, false);
+    // Переименование локальной метки руководителем отражается в статье и поиске.
+    const renamed = await devHead.patch(`/api/tags/${l3.data.item.id}`, { name: 'Релизный цикл', description: 'Метки релизного процесса' }, { expected: 200 });
+    assert.equal(renamed.data.item.name, 'Релизный цикл');
+    const afterRename = await admin.get(`/api/articles/${artA}`, { expected: 200 });
+    assert.ok(afterRename.data.article.tags.includes('Релизный цикл'));
+    assert.ok(!afterRename.data.article.tags.includes('Релиз'));
+    // Предложение изменения может менять набор меток; после одобрения он применяется.
+    const g3 = await admin.post('/api/tags', { name: 'Документация' }, { expected: 201 });
+    const prop = await devOne.post(`/api/articles/${artA}/proposals`, { content: `${afterRename.data.article.content}\n\n## Дополнение\n\nТекст дополнен вместе с обновлением меток.`, tag_ids: [g1.data.item.id, g3.data.item.id, l3.data.item.id], comment: 'Уточнил метки и дополнил текст.' }, { expected: 201 });
+    assert.deepEqual(prop.data.article.proposal.tag_ids.sort((a, b) => a - b), [g1.data.item.id, g3.data.item.id, l3.data.item.id].sort((a, b) => a - b));
+    const propApproved = await devHead.post(`/api/proposals/${prop.data.proposal.id}/approve`, { comment: 'Принято.' }, { expected: 200 });
+    assert.ok(propApproved.data.article.tags.includes('Документация'));
+    assert.equal(propApproved.data.article.tags.length, 3);
+    // Удаление глобальной метки администратором снимает её со всех статей.
+    const deleted = await admin.del(`/api/tags/${g1.data.item.id}`, { expected: 200 });
+    assert.ok(deleted.data.detached >= 2);
+    const afterDelete = await admin.get(`/api/articles/${artA}`, { expected: 200 });
+    assert.ok(!afterDelete.data.article.tag_ids.includes(g1.data.item.id));
+    assert.ok(!afterDelete.data.article.tags.includes('Критично'));
+    const noResults = await admin.get(`/api/articles?tag_ids=${g1.data.item.id}`, { expected: 200 });
+    assert.equal(noResults.data.total, 0);
+    // Локальную метку чужого отдела руководитель удалить не может.
+    await devHead.del(`/api/tags/${l4.data.item.id}`, { expected: 403 });
+    // Чистим за собой createdB, чтобы не влиять на последующие проверки.
+    await admin.del(`/api/articles/${artB}`, { expected: 200 });
+    void g2;
+  });
+
   await t.test('санитайзер Markdown: XSS и опасные ссылки не проходят', async () => {
     const html = renderMarkdown('<script>alert(1)</script>\n\n[x](javascript:alert(1))\n\n![a](javascript:alert(1))\n\n**жирный** и `код`\n\n| A | B |\n|---|---|\n| 1 | 2 |');
     assert.ok(!html.includes('<script>'), 'Сырой script не должен попадать в HTML');

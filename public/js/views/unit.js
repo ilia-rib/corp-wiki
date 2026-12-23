@@ -1,6 +1,7 @@
 import { api } from '../api.js';
 import {
-  icon, esc, unitTypeIcon, unitTypeLabel, articleRowCard, debounce, fmtDate, avatar,
+  icon, esc, unitTypeIcon, unitTypeLabel, articleRowCard, debounce, openTagFilterModal,
+  activeTagChipsHtml,
 } from '../ui.js';
 
 function isInSubtree(unitId, rootId, units) {
@@ -24,15 +25,45 @@ function canCreateIn(unitId, ctx) {
   return unitId === user.unit_id;
 }
 
+function parseIds(raw) {
+  return [...new Set(String(raw || '').split(',').map((v) => Number(v.trim())).filter((n) => Number.isInteger(n) && n > 0))];
+}
+
+function collectSubtreeIds(rootId, units) {
+  const ids = new Set();
+  if (!rootId) return ids;
+  const stack = [rootId];
+  while (stack.length) {
+    const id = stack.pop();
+    if (ids.has(id)) continue;
+    ids.add(id);
+    for (const u of units) if (u.parent_id === id) stack.push(u.id);
+  }
+  return ids;
+}
+
 export async function render(ctx) {
   const { params, user, nav } = ctx;
   const unitId = params.id || null;
+  const queryTagIds = parseIds(ctx.query?.get('tag_ids'));
+  const queryTagMode = ctx.query?.get('tag_mode') === 'any' ? 'any' : 'all';
+  const articleParams = new URLSearchParams({ limit: '100', sort: 'recent' });
+  if (unitId) articleParams.set('unit_id', String(unitId));
+  if (queryTagIds.length) {
+    articleParams.set('tag_ids', queryTagIds.join(','));
+    articleParams.set('tag_mode', queryTagMode);
+  }
   const unitPromise = unitId ? api(`/api/units/${unitId}`) : Promise.resolve(null);
-  const articlesPromise = api(`/api/articles?limit=100&sort=recent${unitId ? `&unit_id=${unitId}` : ''}`);
-  const [unitData, articlesData] = await Promise.all([unitPromise, articlesPromise]);
+  const articlesPromise = api(`/api/articles?${articleParams.toString()}`);
+  const tagsPromise = api('/api/tags').catch(() => ({ items: [] }));
+  const [unitData, articlesData, tagsData] = await Promise.all([unitPromise, articlesPromise, tagsPromise]);
   const unit = unitData?.item || null;
   const children = unitData?.children || [];
   const items = articlesData.items || [];
+  const allTags = tagsData.items || [];
+  const allUnits = nav?.units || [];
+  const tagScopeIds = unitId ? collectSubtreeIds(unitId, allUnits) : null;
+  const availableFilterTags = allTags.filter((tag) => tag.scope !== 'local' || !tagScopeIds || tagScopeIds.has(tag.unit_id));
   const childIds = new Set(children.map((c) => c.id));
   const mgmt = ['admin', 'manager'].includes(user.role);
   const canCreate = unitId ? canCreateIn(unitId, ctx) : true;
@@ -99,6 +130,7 @@ export async function render(ctx) {
       <option value="oldest">Сначала старые</option>
       <option value="title">По заголовку А–Я</option>
     </select>
+    <button class="btn btn-secondary btn-sm" type="button" id="tag-filter-btn">${icon('tag')} Метки${queryTagIds.length ? ` <span class="badge badge-blue" style="padding:0 6px">${queryTagIds.length}</span>` : ''}</button>
     <button class="btn btn-ghost btn-sm" type="button" id="reset-filters" hidden>${icon('x')} Сбросить</button>
   </div>`;
 
@@ -116,6 +148,7 @@ export async function render(ctx) {
     ${childrenHtml}
     ${tabs}
     ${filters}
+    <div class="active-tag-chips" id="active-tag-chips" aria-label="Выбранные метки" ${queryTagIds.length ? '' : 'hidden'}>${activeTagChipsHtml(queryTagIds, allTags)}</div>
     <div class="articles-panel" id="unit-article-list"></div>
     <div class="pagination-note" id="unit-list-note" hidden></div>
   </div>`;
@@ -134,6 +167,17 @@ export async function render(ctx) {
       const sortEl = root.querySelector('#sort-filter');
       const scopeSubtree = root.querySelector('#scope-subtree');
       const scopeDirect = root.querySelector('#scope-direct');
+      const tagFilterBtn = root.querySelector('#tag-filter-btn');
+      const activeTagsEl = root.querySelector('#active-tag-chips');
+      const applyTagFilter = (tagIds, tagMode) => {
+        const params = new URLSearchParams();
+        if (tagIds.length) {
+          params.set('tag_ids', tagIds.join(','));
+          params.set('tag_mode', tagMode === 'any' ? 'any' : 'all');
+        }
+        const queryString = params.toString();
+        ctx.navigate(`${location.pathname}${queryString ? `?${queryString}` : ''}`);
+      };
 
       const paint = () => {
         const needle = state.q.trim().toLowerCase();
@@ -151,11 +195,11 @@ export async function render(ctx) {
         else rows.sort((a, b) => String(b.first_published_at || b.created_at).localeCompare(String(a.first_published_at || a.created_at)));
         countEl.textContent = String(rows.length);
         if (!rows.length) {
-          const filtered = needle || state.author || (!state.includeChildren && unitId);
+          const filtered = needle || state.author || queryTagIds.length > 0 || (!state.includeChildren && unitId);
           listEl.innerHTML = `<div class="card empty-state">
             <div class="empty-state-icon">${icon(filtered ? 'search' : 'file-plus')}</div>
             <h3>${filtered ? 'Ничего не найдено' : 'Опубликованных статей пока нет'}</h3>
-            <p>${filtered ? 'Попробуйте изменить запрос, автора или область списка.' : 'Первая статья появится здесь после проверки руководителем. Вы можете создать её уже сейчас.'}</p>
+            <p>${filtered ? 'Попробуйте изменить запрос, автора, выбранные метки или область списка.' : 'Первая статья появится здесь после проверки руководителем. Вы можете создать её уже сейчас.'}</p>
             ${filtered ? `<button class="btn btn-secondary" type="button" id="empty-reset">${icon('refresh')} Сбросить фильтры</button>` : (canCreate ? `<a class="btn btn-primary" href="${newHref}" data-link>${icon('plus')} Создать статью</a>` : '')}
           </div>`;
           const emptyReset = listEl.querySelector('#empty-reset');
@@ -165,9 +209,13 @@ export async function render(ctx) {
         }
         noteEl.hidden = !(articlesData.total > items.length);
         if (!noteEl.hidden) noteEl.textContent = `Показаны первые ${items.length} из ${articlesData.total} доступных статей. Уточните запрос, чтобы увидеть остальные.`;
-        resetBtn.hidden = !(needle || state.author || state.sort !== 'recent' || !state.includeChildren);
+        resetBtn.hidden = !(needle || state.author || state.sort !== 'recent' || !state.includeChildren || queryTagIds.length > 0);
       };
       const reset = () => {
+        if (queryTagIds.length > 0) {
+          ctx.navigate(location.pathname);
+          return;
+        }
         state.q = ''; state.author = ''; state.sort = 'recent'; state.includeChildren = true;
         searchEl.value = ''; authorEl.value = ''; sortEl.value = 'recent';
         scopeSubtree?.classList.add('active'); scopeDirect?.classList.remove('active');
@@ -177,6 +225,24 @@ export async function render(ctx) {
       searchEl?.addEventListener('input', () => { state.q = searchEl.value; debouncedPaint(); });
       authorEl?.addEventListener('change', () => { state.author = authorEl.value; paint(); });
       sortEl?.addEventListener('change', () => { state.sort = sortEl.value; paint(); });
+      tagFilterBtn?.addEventListener('click', () => {
+        openTagFilterModal({
+          tags: availableFilterTags,
+          selected: queryTagIds,
+          mode: queryTagMode,
+          title: unit ? `Метки раздела «${unit.name}»` : 'Фильтр по меткам',
+          description: unit
+            ? 'Показаны глобальные метки и локальные метки этого подразделения и вложенных в него. Можно выбрать несколько и сочетать глобальные с локальными.'
+            : 'Можно выбрать несколько глобальных и локальных меток. Режим «Все выбранные» требует наличия каждой отмеченной метки.',
+          onApply: ({ tag_ids, tag_mode }) => applyTagFilter(tag_ids, tag_mode),
+        });
+      });
+      activeTagsEl?.addEventListener('click', (event) => {
+        const btn = event.target.closest('[data-remove-tag]');
+        if (!btn) return;
+        const removeId = Number(btn.dataset.removeTag);
+        applyTagFilter(queryTagIds.filter((id) => id !== removeId), queryTagMode);
+      });
       resetBtn?.addEventListener('click', reset);
       scopeSubtree?.addEventListener('click', () => {
         state.includeChildren = true; scopeSubtree.classList.add('active'); scopeDirect.classList.remove('active'); paint();

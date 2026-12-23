@@ -12,6 +12,7 @@ import * as reportsView from './views/reports.js';
 import * as auditView from './views/audit.js';
 import * as settingsView from './views/settings.js';
 import * as searchView from './views/search.js';
+import * as tagsView from './views/tags.js';
 
 const ROUTES = [
   { name: 'dashboard', re: /^\/$/, view: dashboardView },
@@ -28,6 +29,7 @@ const ROUTES = [
   { name: 'audit', re: /^\/audit$/, view: auditView },
   { name: 'settings', re: /^\/settings$/, view: settingsView },
   { name: 'search', re: /^\/search$/, view: searchView },
+  { name: 'tags', re: /^\/tags$/, view: tagsView },
 ];
 
 const state = {
@@ -241,6 +243,7 @@ function renderSidebar() {
       <nav class="side-nav" aria-label="Управление">
         <a class="side-link ${activeLink('moderation')}" href="/moderation" data-link>${icon('shield')}<span>Модерация</span>${modCount > 0 ? `<span class="sidebar-badge" title="Ожидают решения">${modCount}</span>` : ''}</a>
         <a class="side-link ${activeLink('users')}" href="/users" data-link>${icon('users')}<span>Пользователи</span></a>
+        <a class="side-link ${activeLink('tags')}" href="/tags" data-link>${icon('tag')}<span>Метки</span></a>
         <a class="side-link ${activeLink('structure')}" href="/structure" data-link>${icon('building')}<span>Структура</span></a>
         <a class="side-link ${activeLink('reports')}" href="/reports" data-link>${icon('chart')}<span>Отчёты</span></a>
         ${user.role === 'admin' ? `<a class="side-link ${activeLink('audit')}" href="/audit" data-link>${icon('activity')}<span>Журнал действий</span></a>` : ''}
@@ -606,7 +609,8 @@ el.sidebar?.addEventListener('click', async (event) => {
 
 el.searchForm?.addEventListener('submit', (event) => {
   event.preventDefault();
-  const q = el.searchInput.value.trim();
+  const rawQuery = el.searchInput.value.trim();
+  const q = rawQuery.replace(/^#+/, '').trim();
   if (q.length < 2) {
     toast('Введите минимум два символа для поиска', 'info');
     el.searchInput.focus();

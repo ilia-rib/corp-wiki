@@ -9,6 +9,7 @@ import './routes/articles.mjs';
 import './routes/files.mjs';
 import './routes/reports.mjs';
 import './routes/misc.mjs';
+import './routes/tags.mjs';
 
 const MAX_JSON_BYTES = 2 * 1024 * 1024;
 
