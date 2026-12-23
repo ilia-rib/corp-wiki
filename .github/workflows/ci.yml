@@ -79,7 +79,9 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: corp-wiki
-      - run: Expand-Archive corp-wiki-windows-amd64.zip .
+      - run: |
+          Expand-Archive corp-wiki-windows-amd64.zip .
+          Get-NetTCPConnection -State Listen -LocalPort 80,443 -ErrorAction SilentlyContinue | Format-Table LocalAddress, LocalPort, OwningProcess
       - name: Установка
         run: |
           cmd /c "corp-wiki-windows-amd64\install.cmd < nul"

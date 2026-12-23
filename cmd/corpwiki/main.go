@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -199,10 +200,44 @@ func waitReady(o options) error {
 	var err error
 	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(300 * time.Millisecond) {
 		if err = health(o); err == nil {
+			if (o.tls == "auto" || o.tls == "files") && o.http != "" && !redirects(o) {
+				fmt.Printf("Внимание: порт %s занят другой программой. Вики работает, но адрес набирайте полностью, с https://\n", strings.TrimPrefix(o.http, ":"))
+			}
 			return nil
 		}
 	}
-	return fmt.Errorf("сервер не ответил за минуту (%w), причина в журнале %s", err, filepath.Join(o.data, "logs"))
+	if s := lastError(o); s != "" {
+		return errors.New("сервер не запустился: " + s)
+	}
+	return fmt.Errorf("сервер не ответил за минуту (%w), подробности в %s", err, filepath.Join(o.data, "logs"))
+}
+
+// redirects проверяет, что на порту HTTP отвечает именно вики.
+func redirects(o options) bool {
+	_, port, err := net.SplitHostPort(o.http)
+	if err != nil {
+		return false
+	}
+	c := &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := c.Get("http://127.0.0.1:" + port + "/api/health")
+	if err != nil {
+		return false
+	}
+	res.Body.Close()
+	return res.StatusCode == http.StatusTemporaryRedirect && strings.HasPrefix(res.Header.Get("Location"), "https://127.0.0.1")
+}
+
+// lastError достаёт из журнала последнюю причину остановки.
+func lastError(o options) string {
+	b, _ := os.ReadFile(filepath.Join(o.data, "logs", "corp-wiki.log"))
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		var e struct{ Level, Msg, Error string }
+		if json.Unmarshal([]byte(lines[i]), &e) == nil && e.Level == "ERROR" && e.Msg == "остановка" {
+			return e.Error
+		}
+	}
+	return ""
 }
 
 func announceInstalled(o options) error {
@@ -266,13 +301,18 @@ func health(o options) error {
 	return nil
 }
 
-func serve(ctx context.Context, o options) error {
+func serve(ctx context.Context, o options) (err error) {
 	if err := os.MkdirAll(filepath.Join(o.data, "logs"), 0o700); err != nil {
 		return err
 	}
 	rot := &rotator{path: filepath.Join(o.data, "logs", "corp-wiki.log"), limit: 10 << 20, keep: 5}
 	defer rot.Close()
 	logger := slog.New(slog.NewJSONHandler(rot, nil))
+	defer func() { // у службы нет консоли: причина остановки должна остаться в журнале
+		if err != nil {
+			logger.Error("остановка", "error", err.Error())
+		}
+	}()
 
 	var trusted []netip.Prefix
 	for _, s := range strings.FieldsFunc(o.proxy, func(r rune) bool { return r == ',' || r == ' ' }) {
@@ -326,7 +366,12 @@ func serve(ctx context.Context, o options) error {
 		if o.http != "" {
 			r := newServer(o.http, withCA(redirect(o), ca))
 			servers = append(servers, r)
-			go func() { errs <- r.ListenAndServe() }()
+			go func() {
+				// Порт 80 часто занят (например, IIS). Без перенаправления вики работает, поэтому это не повод останавливаться.
+				if err := r.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+					logger.Warn("перенаправление с HTTP не работает", "address", o.http, "error", err.Error())
+				}
+			}()
 		}
 	case "off", "proxy":
 		s := newServer(o.http, app.Handler())
