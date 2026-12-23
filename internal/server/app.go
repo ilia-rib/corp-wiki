@@ -23,6 +23,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/ilia-rib/corp-wiki/internal/auth"
 	"github.com/ilia-rib/corp-wiki/internal/org"
@@ -145,7 +146,11 @@ type apiError struct {
 func (e *apiError) Error() string { return e.Msg }
 
 func bad(format string, v ...any) error {
-	return &apiError{Status: 400, Code: "bad_request", Msg: fmt.Sprintf(format, v...)}
+	msg := []rune(fmt.Sprintf(format, v...))
+	if len(msg) > 0 {
+		msg[0] = unicode.ToUpper(msg[0])
+	}
+	return &apiError{Status: 400, Code: "bad_request", Msg: string(msg)}
 }
 func conflict(format string, v ...any) error {
 	return &apiError{Status: 409, Code: "conflict", Msg: fmt.Sprintf(format, v...)}

@@ -1,0 +1,24 @@
+# Запуск: WIKI_HOSTS=192.168.1.10 docker compose up -d --build
+# Код первой установки: docker compose logs wiki
+services:
+  wiki:
+    build: .
+    image: corp-wiki
+    restart: unless-stopped
+    ports:
+      - "80:8080"
+      - "443:8443"
+    environment:
+      WIKI_PUBLIC_HTTPS_PORT: "443"
+      # Адрес или имя сервера в вашей сети, через запятую. Изнутри контейнера его не узнать.
+      WIKI_HOSTS: "${WIKI_HOSTS:?укажите адрес сервера, например WIKI_HOSTS=192.168.1.10}"
+      TZ: "${TZ:-Europe/Moscow}"
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  data:

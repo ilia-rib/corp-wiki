@@ -64,13 +64,14 @@ export function Home() {
   const { data } = useData<ListItem[]>('/api/articles')
   const { data: mine } = useData<ListItem[]>('/api/articles?filter=mine')
   const { data: unread } = useData<ListItem[]>('/api/articles?filter=unread')
+  const rest = data?.filter(x => !x.unread).slice(0, 20) ?? []
   const fix = mine?.filter(x => x.open_state === 'rejected') ?? []
   if (org.units.size === 0 && me.role === 'admin') return <div className="page"><h1>Начните со структуры</h1>
     <ol className="steps"><li>Создайте направление кнопкой «Подразделение верхнего уровня» слева внизу.</li><li>Добавьте в него отделы через меню «⋯» рядом с направлением.</li><li>В разделе <Link to="/people">Люди</Link> заведите руководителей. Сотрудников своего отдела они добавят сами.</li></ol></div>
   return <div className="page"><h1>{me.org_name}</h1>
     {fix.length > 0 && <section><h2>Нужно доработать</h2><Rows items={fix} link={draftLink} /></section>}
     {unread && unread.length > 0 && <section><h2>Новое для вас <span className="muted">{unread.length}</span></h2><Rows items={unread.slice(0, 8)} />{unread.length > 8 && <Link to="/unread">Показать все</Link>}</section>}
-    <section><h2>Недавно обновлены</h2>{!data ? <Loading /> : data.length ? <Rows items={data.slice(0, 20)} /> : <Empty title="Опубликованных статей пока нет" />}</section>
+    {!data ? <Loading /> : data.length === 0 ? <Empty title="Опубликованных статей пока нет" /> : rest.length > 0 && <section><h2>Недавно обновлены</h2><Rows items={rest} /></section>}
   </div>
 }
 

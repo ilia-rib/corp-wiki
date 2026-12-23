@@ -113,7 +113,7 @@ export function ArticlePage({ id, working }: { id: number; working: boolean }) {
 
     {open && <div className={`banner banner-${open.state}`}>
       <div>
-        {open.state === 'review' && <><strong>{a.status === 'published' ? 'Правка ждёт модерации' : 'Статья ждёт модерации'}</strong> с {dateTime(open.submitted_at)}. Решение принимает: {a.moderators?.join(', ')}.</>}
+        {open.state === 'review' && <><strong>{a.status === 'published' ? 'Правка ждёт модерации' : 'Статья ждёт модерации'}</strong> с {dateTime(open.submitted_at)}. Решение принимает {a.moderators?.join(', ')}</>}
         {open.state === 'draft' && <><strong>{a.status === 'published' ? 'Есть неопубликованная правка' : 'Черновик'}</strong>, изменён {ago(open.updated_at)}. {a.status === 'published' ? 'Читатели видят прежнюю версию.' : 'Кроме автора и администратора его никто не видит.'}</>}
         {open.state === 'rejected' && <><strong>{open.decided_by?.name ?? 'Модератор'} просит доработать</strong> ({dateTime(open.decided_at)})<blockquote>{open.comment}</blockquote></>}
         {a.status === 'published' && <p>{a.working ? <Link to={`/a/${id}`}>Показать опубликованную версию</Link> : <Link to={`/a/${id}?view=working`}>Показать правку</Link>}</p>}

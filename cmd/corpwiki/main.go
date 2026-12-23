@@ -218,6 +218,12 @@ func printURLs(o options) {
 		suffix = ""
 	}
 	fmt.Println("Откройте в браузере любой из адресов:")
+	if o.hosts != "" { // администратор назвал адреса сам: в контейнере свои адреса снаружи не видны
+		for _, h := range strings.FieldsFunc(o.hosts, func(r rune) bool { return r == ',' || r == ' ' }) {
+			fmt.Printf("  %s://%s%s\n", scheme, h, suffix)
+		}
+		return
+	}
 	for _, h := range localHosts("") {
 		if ip := net.ParseIP(h); ip != nil && (ip.IsLoopback() || ip.To4() == nil) {
 			continue

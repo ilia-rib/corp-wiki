@@ -39,7 +39,7 @@ svg { flex: none }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
 
 /* Поля и кнопки */
-input:not([type='checkbox'], [type='file']), select, textarea { width: 100%; min-height: 34px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg) }
+input:not([type='checkbox'], [type='file']), select, textarea { width: 100%; min-height: 35px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg) }
 input:not([type='checkbox']):hover, select:hover, textarea:hover { border-color: var(--muted) }
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent }
 textarea { resize: vertical; display: block }
@@ -194,6 +194,7 @@ button.twist:hover { background: var(--press); color: var(--text) }
 .page-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px }
 .crumbs { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; color: var(--muted); font-size: 13px }
 .crumbs a { color: var(--muted) } .crumbs a:hover { color: var(--accent) }
+.crumbs a + a::before { content: '/'; margin-right: 4px; color: var(--muted); opacity: .6; display: inline-block }
 .page > .crumbs { margin-bottom: -12px }
 .page > h1 + .muted { margin-top: -16px }
 .panel { border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px 20px; gap: 14px; align-items: flex-start }
@@ -226,6 +227,7 @@ mark { background: var(--mark); color: inherit; border-radius: 2px }
 .steps { padding-left: 20px; display: grid; gap: 8px; max-width: 65ch }
 .facts, .creds { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px }
 .facts dt, .creds dt { color: var(--muted) }
+.facts dt svg { vertical-align: -2px; margin-right: 6px }
 .facts dd { overflow-wrap: anywhere }
 .creds { background: var(--sunk); border-radius: 8px; padding: 14px 16px } .creds dd { font: 15px/1.5 var(--mono); user-select: all }
 .scroll { overflow-x: auto }
@@ -263,7 +265,7 @@ mark { background: var(--mark); color: inherit; border-radius: 2px }
 .art-head { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between }
 .art-head h1 { font-size: 28px } .art-head .actions { flex-wrap: nowrap }
 .meta { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; color: var(--muted); font-size: 13px }
-.byline { display: inline-flex; gap: 8px; align-items: center; color: var(--text) } .byline small { color: var(--muted); font-size: 13px }
+.byline { display: inline-flex; gap: 8px; align-items: center; color: var(--text) } .byline small { margin-left: 8px; color: var(--muted); font-size: 13px }
 .banner { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; justify-content: space-between; padding: 12px 16px; border-radius: 8px; background: var(--sunk) }
 .banner > :first-child { flex: 1 1 320px }
 .banner-review { background: var(--warn-soft) } .banner-rejected { background: var(--bad-soft) }
@@ -319,7 +321,7 @@ input.ed-title:not([type='checkbox']) { flex: 1; min-width: 0; border-color: tra
 .gate-card { width: min(420px, 100%); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 30px 32px; display: flex; flex-direction: column; gap: 14px } .gate-card h1 { font-size: 22px } .gate-card form { display: flex; flex-direction: column; gap: 14px } .gate-card .hint svg { vertical-align: -2px }
 .qr { background: #fff; padding: 6px; border-radius: 8px; align-self: center } .recovery { columns: 2; font: 15px/1.9 var(--mono); background: var(--sunk); border-radius: 8px; padding: 12px 18px }
 
-@media (max-width: 1100px) { .art-cols { grid-template-columns: minmax(0, 1fr) } .art-side { position: static; max-height: none; order: -1; border-bottom: 1px solid var(--line-soft); padding-bottom: 18px } .art-side .toc { max-height: 180px; overflow: auto } }
+@media (max-width: 1100px) { .art-cols { grid-template-columns: minmax(0, 1fr) } .art-side { position: static; max-height: none; border-top: 1px solid var(--line); padding-top: 18px } .art-side section:has(.toc) { display: none } }
 @media (max-width: 900px) {
   .app, .app.no-tree { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto }
   .body, .no-tree .body { grid-column: 1; grid-row: 1 }

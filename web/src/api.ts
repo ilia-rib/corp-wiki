@@ -88,7 +88,7 @@ export async function download(url: string): Promise<void> {
     if (!res.ok) throw new ApiError(res.status, data?.code ?? 'http', data?.error ?? `Ошибка ${res.status}`)
   }
   const cd = res.headers.get('Content-Disposition') ?? ''
-  const name = /filename\*=UTF-8''([^;]+)/.exec(cd)?.[1]
+  const name = /filename\*=UTF-8''([^;]+)/i.exec(cd)?.[1]
   const href = URL.createObjectURL(await res.blob())
   const a = document.createElement('a')
   a.href = href

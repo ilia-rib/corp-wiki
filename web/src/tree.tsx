@@ -181,7 +181,7 @@ export function TreePanel({ onClose }: { onClose: () => void }) {
     return <div key={key}>
       {row(key, depth, {
         to: `/unit/${u.id}`, title: `${u.kind} «${u.name}»`, kids: subs.length + visible.length + list.length > 0, count: counts.get(key) ?? 0,
-        cls: `row-unit ${loc === `/unit/${u.id}` ? 'is-active' : ''}`, icon: <Building2 size={15} />, label: <>{u.name}<em className="mini">{u.kind.toLowerCase()}</em></>,
+        cls: `row-unit ${loc === `/unit/${u.id}` ? 'is-active' : ''}`, icon: <Building2 size={15} />, label: <>{u.name}{!u.name.toLowerCase().includes(u.kind.toLowerCase()) && <em className="mini">{u.kind.toLowerCase()}</em>}</>,
         extra: dropProps(key, place),
         menu: <>
           {canPlace(place) && <MenuItem icon={<Plus size={15} />} onClick={() => setDialog({ kind: 'article', place })}>Новая статья</MenuItem>}
