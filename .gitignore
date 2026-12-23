@@ -1,0 +1,11 @@
+node_modules/
+.env
+data/*
+!data/.gitkeep
+data-*/
+logs/
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+corp-wiki-*.zip
