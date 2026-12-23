@@ -52,11 +52,20 @@ UMask=0077
 [Install]
 WantedBy=multi-user.target
 UNIT
+port=$(. /etc/corp-wiki.env; if [ "${WIKI_TLS:-auto}" = off ] || [ "${WIKI_TLS:-auto}" = proxy ]; then echo "${WIKI_HTTP##*:}"; else echo "${WIKI_HTTPS##*:}"; fi)
+busy=$(ss -Hltnp "sport = :$port" 2>/dev/null | grep -v '"corp-wiki"' || true)
+if [ -n "$busy" ]; then
+  echo "Порт $port уже занят другой программой:"
+  echo "$busy"
+  echo "Остановите её или укажите другой порт в /etc/corp-wiki.env (например, WIKI_HTTPS=:8443), затем запустите установку снова."
+  exit 1
+fi
 systemctl daemon-reload
 systemctl enable --quiet corp-wiki
 systemctl restart corp-wiki
 (set -a; . /etc/corp-wiki.env; /usr/local/bin/corp-wiki wait) || { journalctl -u corp-wiki -n 20 --no-pager; exit 1; }
 echo
 echo "Готово. Откройте в браузере:"
-for ip in $(hostname -I); do case $ip in *:*) ;; *) echo "  https://$ip" ;; esac; done
+suffix=:$port; [ "$port" != 443 ] || suffix=
+for ip in $(hostname -I); do case $ip in *:*) ;; *) echo "  https://$ip$suffix" ;; esac; done
 [ ! -f /var/lib/corp-wiki/setup-code.txt ] || echo "Код установки: $(cat /var/lib/corp-wiki/setup-code.txt)"

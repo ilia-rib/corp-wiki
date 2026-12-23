@@ -53,4 +53,11 @@ sudo -u corp-wiki corp-wiki reset-admin -data /var/lib/corp-wiki ЛОГИН
 | `WIKI_HOSTS` | | дополнительные имена сервера для сертификата |
 | `WIKI_TRUST_PROXY` | | адреса доверенных прокси |
 
+Если порт 443 занят: в Linux укажите другой в `/etc/corp-wiki.env` и снова запустите `install.sh`. В Windows выполните от имени администратора, порт откройте в брандмауэре:
+
+```bat
+"C:\Program Files\CorpWiki\corp-wiki.exe" uninstall
+"C:\Program Files\CorpWiki\corp-wiki.exe" install -data "C:\ProgramData\CorpWiki" -http :8080 -https :8443
+```
+
 `WIKI_TLS=off` передаёт пароли по сети открыто. Используйте его только для проверки на одном компьютере.

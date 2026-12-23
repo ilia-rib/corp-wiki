@@ -56,6 +56,7 @@ jobs:
         with:
           name: corp-wiki
       - run: sha256sum -c SHA256SUMS && tar xzf corp-wiki-linux-amd64.tar.gz
+      - run: sudo ss -ltnp
       - name: Установка
         run: |
           sudo corp-wiki-linux-amd64/install.sh

@@ -404,6 +404,9 @@ func serve(ctx context.Context, o options) (err error) {
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
+	if op := (*net.OpError)(nil); errors.As(err, &op) && op.Op == "listen" {
+		return fmt.Errorf("не удалось занять порт, возможно, его использует другая программа: %w", err)
+	}
 	return err
 }
 
