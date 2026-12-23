@@ -6,6 +6,8 @@
 
 ## Установка
 
+Архивы лежат на [странице релизов](https://github.com/ilia-rib/corp-wiki/releases/latest).
+
 ### Windows
 
 1. Распакуйте `corp-wiki-windows-amd64.zip`.
@@ -34,7 +36,7 @@ docker compose logs wiki
 
 Запустите `corp-wiki` (или `corp-wiki.exe`). Данные появятся в папке `data` рядом, адрес: `https://localhost:8443`.
 
-Готовые архивы собирает `make release` (нужны Go 1.27, Node 24, zip), они появятся в `dist/release`.
+Собрать архивы самому: `make release` (нужны Go 1.27, Node 24, zip), они появятся в `dist/release`.
 
 ## Подключение рабочих мест
 

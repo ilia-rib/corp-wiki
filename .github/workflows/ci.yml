@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 jobs:
-  check:
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,16 +20,86 @@ jobs:
         with:
           go-version-file: go.mod
       - run: make release
-      - run: make test
-      - run: npm install -g playwright && npx playwright install --with-deps chromium
-      - run: make e2e
       - uses: actions/upload-artifact@v4
         with:
           name: corp-wiki
           path: dist/release
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: make test
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: npm install -g playwright && npx playwright install --with-deps chromium
+      - run: make e2e
+
+  # Установка и обновление теми же файлами, что получит пользователь.
+  install-linux:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: corp-wiki
+      - run: sha256sum -c SHA256SUMS && tar xzf corp-wiki-linux-amd64.tar.gz
+      - name: Установка
+        run: |
+          sudo corp-wiki-linux-amd64/install.sh
+          curl -sfk https://localhost/api/health
+          curl -sf http://localhost/ca.crt -o ca.crt
+          curl -sf --cacert ca.crt https://localhost/api/health
+          test "$(ps -o user= -C corp-wiki)" = corp-wiki
+      - name: Обновление
+        run: |
+          sudo corp-wiki-linux-amd64/install.sh
+          curl -sfk https://localhost/api/health
+          test "$(sudo find /var/lib/corp-wiki/backups -name '*.zip' | wc -l)" -ge 1
+
+  install-windows:
+    needs: build
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: corp-wiki
+      - run: Expand-Archive corp-wiki-windows-amd64.zip .
+      - name: Установка
+        run: |
+          cmd /c "corp-wiki-windows-amd64\install.cmd < nul"
+          if ($LASTEXITCODE) { exit 1 }
+          Get-Service corp-wiki | Format-List Status, StartType
+          curl.exe -sfk https://localhost/api/health
+          if ($LASTEXITCODE) { exit 1 }
+          icacls "$env:ProgramData\CorpWiki"
+      - name: Обновление
+        run: |
+          cmd /c "corp-wiki-windows-amd64\install.cmd < nul"
+          if ($LASTEXITCODE) { exit 1 }
+          Start-Sleep 3
+          curl.exe -sfk https://localhost/api/health
+          if ($LASTEXITCODE) { exit 1 }
+          if (-not (Get-ChildItem "$env:ProgramData\CorpWiki\backups\*.zip")) { exit 1 }
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: check
+    needs: [build, test, e2e, install-linux, install-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -38,6 +108,6 @@ jobs:
         with:
           name: corp-wiki
           path: release
-      - run: gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --generate-notes
+      - run: gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --title "Корпоративная вики $GITHUB_REF_NAME" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
