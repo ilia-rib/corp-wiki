@@ -42,6 +42,7 @@ const usage = `corp-wiki — корпоративная вики одним фа
   corp-wiki restore ФАЙЛ.zip     развернуть копию в пустой каталог данных
   corp-wiki reset-admin ЛОГИН    новый временный пароль администратора и сброс его 2FA
   corp-wiki health               проверка, что сервер отвечает
+  corp-wiki wait                 дождаться ответа сервера, не дольше минуты
   corp-wiki version
 
 Параметры ставятся после команды, каждый можно задать переменной окружения:
@@ -156,6 +157,8 @@ func run(cmd string, o options, rest []string) error {
 		return nil
 	case "health":
 		return health(o)
+	case "wait":
+		return waitReady(o)
 	case "restore":
 		if len(rest) != 1 {
 			return errors.New("укажите файл копии: corp-wiki restore wiki-20260101-030000.zip")
@@ -191,14 +194,24 @@ func run(cmd string, o options, rest []string) error {
 	return fmt.Errorf("неизвестная команда %q, справка: corp-wiki run -h", cmd)
 }
 
-func announceInstalled(o options) error {
-	fmt.Println("Служба установлена и запущена. Данные:", o.data)
-	for range 50 {
-		if b, err := os.ReadFile(filepath.Join(o.data, "setup-code.txt")); err == nil {
-			fmt.Println("Код установки:", strings.TrimSpace(string(b)))
-			break
+// waitReady ждёт, пока запущенная служба начнёт отвечать: первый запуск выпускает сертификаты и создаёт базу.
+func waitReady(o options) error {
+	var err error
+	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(300 * time.Millisecond) {
+		if err = health(o); err == nil {
+			return nil
 		}
-		time.Sleep(200 * time.Millisecond)
+	}
+	return fmt.Errorf("сервер не ответил за минуту (%w), причина в журнале %s", err, filepath.Join(o.data, "logs"))
+}
+
+func announceInstalled(o options) error {
+	if err := waitReady(o); err != nil {
+		return err
+	}
+	fmt.Println("Служба установлена и запущена. Данные:", o.data)
+	if b, err := os.ReadFile(filepath.Join(o.data, "setup-code.txt")); err == nil {
+		fmt.Println("Код установки:", strings.TrimSpace(string(b)))
 	}
 	printURLs(o)
 	return nil

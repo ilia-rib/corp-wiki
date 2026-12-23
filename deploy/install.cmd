@@ -31,6 +31,8 @@ copy /y "%~dp0corp-wiki.exe" "%DIR%\corp-wiki.exe" >nul
 if errorlevel 1 goto failed
 "%DIR%\corp-wiki.exe" start
 if errorlevel 1 goto failed
+"%DIR%\corp-wiki.exe" wait -data "%DATA%" -http :80 -https :443
+if errorlevel 1 goto failed
 
 :done
 echo Готово.

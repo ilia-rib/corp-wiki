@@ -55,8 +55,7 @@ UNIT
 systemctl daemon-reload
 systemctl enable --quiet corp-wiki
 systemctl restart corp-wiki
-sleep 3
-systemctl is-active --quiet corp-wiki || { journalctl -u corp-wiki -n 20 --no-pager; exit 1; }
+(set -a; . /etc/corp-wiki.env; /usr/local/bin/corp-wiki wait) || { journalctl -u corp-wiki -n 20 --no-pager; exit 1; }
 echo
 echo "Готово. Откройте в браузере:"
 for ip in $(hostname -I); do case $ip in *:*) ;; *) echo "  https://$ip" ;; esac; done

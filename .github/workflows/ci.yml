@@ -92,10 +92,16 @@ jobs:
         run: |
           cmd /c "corp-wiki-windows-amd64\install.cmd < nul"
           if ($LASTEXITCODE) { exit 1 }
-          Start-Sleep 3
           curl.exe -sfk https://localhost/api/health
           if ($LASTEXITCODE) { exit 1 }
           if (-not (Get-ChildItem "$env:ProgramData\CorpWiki\backups\*.zip")) { exit 1 }
+
+      - name: Журналы при сбое
+        if: failure()
+        run: |
+          Get-Service corp-wiki | Format-List
+          Get-Content "$env:ProgramData\CorpWiki\logs\*" -Tail 50
+          Get-WinEvent -FilterHashtable @{LogName='Application','System'; StartTime=(Get-Date).AddMinutes(-10)} | Where-Object Message -match 'corp-wiki|Corp Wiki' | Format-List TimeCreated, Message
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
