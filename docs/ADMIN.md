@@ -53,6 +53,8 @@ sudo -u corp-wiki corp-wiki reset-admin -data /var/lib/corp-wiki ЛОГИН
 | `WIKI_HOSTS` | | дополнительные имена сервера для сертификата |
 | `WIKI_TRUST_PROXY` | | адреса доверенных прокси |
 
+Адреса работающей вики и код установки покажет `corp-wiki info -data КАТАЛОГ`.
+
 Если порт 443 занят: в Linux укажите другой в `/etc/corp-wiki.env` и снова запустите `install.sh`. В Windows выполните от имени администратора, порт откройте в брандмауэре:
 
 ```bat

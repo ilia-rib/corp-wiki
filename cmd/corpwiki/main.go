@@ -16,6 +16,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 	_ "time/tzdata" // часовые пояса внутри файла: в Windows и минимальных контейнерах их нет
@@ -44,6 +45,7 @@ const usage = `corp-wiki — корпоративная вики одним фа
   corp-wiki reset-admin ЛОГИН    новый временный пароль администратора и сброс его 2FA
   corp-wiki health               проверка, что сервер отвечает
   corp-wiki wait                 дождаться ответа сервера, не дольше минуты
+  corp-wiki info                 адреса работающего сервера и код установки
   corp-wiki version
 
 Параметры ставятся после команды, каждый можно задать переменной окружения:
@@ -51,7 +53,7 @@ const usage = `corp-wiki — корпоративная вики одним фа
 
 func main() {
 	args := os.Args[1:]
-	cmd := "run"
+	cmd := ""
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		cmd, args = args[0], args[1:]
 	}
@@ -133,6 +135,20 @@ func run(cmd string, o options, rest []string) error {
 		return err
 	}
 	switch cmd {
+	case "":
+		// Двойной щелчок по программе, когда служба уже работает: вторая копия с пустой базой только запутает.
+		if runtime.GOOS == "windows" && service.Interactive() {
+			if st, err := svc.Status(); err == nil && st == service.StatusRunning {
+				o.data = filepath.Join(os.Getenv("ProgramData"), "CorpWiki")
+				o.http, o.https = ":80", ":443"
+				fmt.Println("Вики уже установлена и работает как служба, запускать её отдельно не нужно.")
+				printInstalled(o)
+				fmt.Println("\nОтдельная копия со своими данными запускается командой: corp-wiki run\nНажмите Enter, чтобы закрыть окно.")
+				_, _ = fmt.Scanln()
+				return nil
+			}
+		}
+		return svc.Run()
 	case "run":
 		return svc.Run()
 	case "install":
@@ -152,7 +168,13 @@ func run(cmd string, o options, rest []string) error {
 	case "start":
 		return svc.Start()
 	case "stop":
+		if st, err := svc.Status(); err == nil && st == service.StatusStopped {
+			return nil
+		}
 		return svc.Stop()
+	case "info":
+		printInstalled(o)
+		return nil
 	case "version":
 		fmt.Println(version)
 		return nil
@@ -199,6 +221,7 @@ func run(cmd string, o options, rest []string) error {
 func waitReady(o options) error {
 	var err error
 	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(300 * time.Millisecond) {
+		o := actual(o)
 		if err = health(o); err == nil {
 			if (o.tls == "auto" || o.tls == "files") && o.http != "" && !redirects(o) {
 				fmt.Printf("Внимание: порт %s занят другой программой. Вики работает, но адрес набирайте полностью, с https://\n", strings.TrimPrefix(o.http, ":"))
@@ -245,11 +268,32 @@ func announceInstalled(o options) error {
 		return err
 	}
 	fmt.Println("Служба установлена и запущена. Данные:", o.data)
+	printInstalled(o)
+	return nil
+}
+
+// printInstalled показывает, куда заходить и с каким кодом, пока администратор ещё не создан.
+func printInstalled(o options) {
+	printURLs(actual(o))
 	if b, err := os.ReadFile(filepath.Join(o.data, "setup-code.txt")); err == nil {
 		fmt.Println("Код установки:", strings.TrimSpace(string(b)))
 	}
-	printURLs(o)
-	return nil
+}
+
+// listen.json хранит адреса работающего сервера: службу могли поставить на другие порты, а установщик должен это знать.
+type listen struct{ HTTP, HTTPS, TLS, Hosts, PublicPort string }
+
+func saveListen(o options) {
+	b, _ := json.Marshal(listen{o.http, o.https, o.tls, o.hosts, o.publicPort})
+	_ = os.WriteFile(filepath.Join(o.data, "listen.json"), b, 0o600)
+}
+
+func actual(o options) options {
+	var l listen
+	if b, err := os.ReadFile(filepath.Join(o.data, "listen.json")); err == nil && json.Unmarshal(b, &l) == nil {
+		o.http, o.https, o.tls, o.hosts, o.publicPort = l.HTTP, l.HTTPS, l.TLS, l.Hosts, l.PublicPort
+	}
+	return o
 }
 
 func printURLs(o options) {
@@ -362,10 +406,16 @@ func serve(ctx context.Context, o options) (err error) {
 		s := newServer(o.https, withCA(app.Handler(), ca))
 		s.TLSConfig = cfg
 		servers = append(servers, s)
-		go func() { errs <- s.ListenAndServeTLS("", "") }()
+		r := newServer(o.http, withCA(redirect(o), ca))
+		servers = append(servers, r)
+		l, err := net.Listen("tcp", o.https)
+		if err != nil {
+			return busyPort(err)
+		}
+		both := split(l)
+		go func() { errs <- s.ServeTLS(side{both, both.tls}, "", "") }()
+		go func() { _ = r.Serve(side{both, both.plain}) }()
 		if o.http != "" {
-			r := newServer(o.http, withCA(redirect(o), ca))
-			servers = append(servers, r)
 			go func() {
 				// Порт 80 часто занят (например, IIS). Без перенаправления вики работает, поэтому это не повод останавливаться.
 				if err := r.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -380,6 +430,7 @@ func serve(ctx context.Context, o options) (err error) {
 	default:
 		return fmt.Errorf("неизвестный режим tls=%s", o.tls)
 	}
+	saveListen(o)
 	logger.Info("запуск", "version", version, "data", o.data)
 	if service.Interactive() {
 		fmt.Println("corp-wiki", version, "запущена. Данные:", o.data)
@@ -404,6 +455,10 @@ func serve(ctx context.Context, o options) (err error) {
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
+	return busyPort(err)
+}
+
+func busyPort(err error) error {
 	if op := (*net.OpError)(nil); errors.As(err, &op) && op.Op == "listen" {
 		return fmt.Errorf("не удалось занять порт, возможно, его использует другая программа: %w", err)
 	}

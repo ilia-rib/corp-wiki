@@ -126,6 +126,32 @@ jobs:
           curl.exe -sfk https://localhost/api/health
           if ($LASTEXITCODE) { exit 1 }
           if (-not (Get-ChildItem "$env:ProgramData\CorpWiki\backups\*.zip")) { exit 1 }
+      - name: Адрес без https, занятый файл, другие порты
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $exe = "$env:ProgramFiles\CorpWiki\corp-wiki.exe"; $data = "$env:ProgramData\CorpWiki"
+          function Check($ok, $what) { if (-not $ok) { throw $what }; "ok: $what" }
+          $loc = curl.exe -s -o NUL -w '%{http_code} %{redirect_url}' http://localhost:443/tags
+          Check ($loc -eq '307 https://localhost/tags') "http на порту HTTPS: $loc"
+          $out = (cmd /c "echo.| corp-wiki-windows-amd64\corp-wiki.exe" | Out-String); $out
+          Check ($out -match 'уже установлена' -and $out -match 'https://localhost') 'двойной щелчок показывает адрес службы'
+
+          # Файл занят недолго: установщик дожидается. Файл занят всё время: прежняя версия снова работает.
+          $hold = Start-Job { $f = [IO.File]::Open($using:exe, 'Open', 'Read', 'Read'); Start-Sleep 12; $f.Close() }
+          Start-Sleep 2
+          $out = (cmd /c "corp-wiki-windows-amd64\install.cmd < nul" | Out-String); $code = $LASTEXITCODE; $out
+          Check ($code -eq 0 -and $out -match 'Код установки: \w' -and $out -match 'https://localhost') 'обновление дождалось файла и показало адрес и код'
+          Remove-Job $hold -Force
+          $f = [IO.File]::Open($exe, 'Open', 'Read', 'Read')
+          $out = (cmd /c "corp-wiki-windows-amd64\install.cmd < nul" | Out-String); $code = $LASTEXITCODE; $out
+          $f.Close()
+          & $exe wait -data $data -http :80 -https :443
+          Check ($code -eq 1 -and $LASTEXITCODE -eq 0) 'после неудачной замены работает прежняя версия'
+
+          & $exe uninstall
+          & $exe install -data $data -http :8080 -https :8443
+          $out = (cmd /c "corp-wiki-windows-amd64\install.cmd < nul" | Out-String); $code = $LASTEXITCODE; $out
+          Check ($code -eq 0 -and $out -match 'https://localhost:8443') 'обновление на других портах'
 
       - name: Журналы при сбое
         if: failure()

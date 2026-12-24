@@ -9,7 +9,8 @@ if errorlevel 1 (
 )
 set "DIR=%ProgramFiles%\CorpWiki"
 set "DATA=%ProgramData%\CorpWiki"
-if exist "%DIR%\corp-wiki.exe" goto update
+sc query corp-wiki >nul 2>&1
+if not errorlevel 1 if exist "%DIR%\corp-wiki.exe" goto update
 
 mkdir "%DIR%" 2>nul
 mkdir "%DATA%" 2>nul
@@ -27,12 +28,27 @@ echo Обновление: делаю резервную копию
 "%DIR%\corp-wiki.exe" backup -data "%DATA%"
 if errorlevel 1 goto failed
 "%DIR%\corp-wiki.exe" stop
-copy /y "%~dp0corp-wiki.exe" "%DIR%\corp-wiki.exe" >nul
-if errorlevel 1 goto failed
+rem Windows и антивирус отпускают файл не сразу после остановки службы.
+set TRY=0
+:replace
+copy /y "%~dp0corp-wiki.exe" "%DIR%\corp-wiki.exe" >nul 2>&1
+if not errorlevel 1 goto replaced
+set /a TRY+=1
+if %TRY% lss 20 (
+  ping -n 2 127.0.0.1 >nul
+  goto replace
+)
+echo Не удалось заменить "%DIR%\corp-wiki.exe": файл занят. Закройте окна, где он запущен, и повторите.
+echo Прежняя версия снова запускается, данные на месте.
+"%DIR%\corp-wiki.exe" start
+goto failed
+
+:replaced
 "%DIR%\corp-wiki.exe" start
 if errorlevel 1 goto failed
 "%DIR%\corp-wiki.exe" wait -data "%DATA%" -http :80 -https :443
 if errorlevel 1 goto failed
+"%DIR%\corp-wiki.exe" info -data "%DATA%" -http :80 -https :443
 
 :done
 echo Готово.
