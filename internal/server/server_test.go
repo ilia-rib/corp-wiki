@@ -638,3 +638,18 @@ func TestDeleteRestoreAndTransfer(t *testing.T) {
 	w.root.do(404, "GET", art(n, ""), nil)
 	w.root.do(409, "DELETE", fmt.Sprintf("/api/users/%d", w.headA.id), nil)
 }
+
+func TestSetupCodeSurvivesRestart(t *testing.T) {
+	dir, codes := t.TempDir(), []string{}
+	for range 2 {
+		app, err := New(Config{Data: dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		codes = append(codes, app.SetupCode())
+		app.Close()
+	}
+	if len(codes[0]) != 11 || codes[0] != codes[1] {
+		t.Fatalf("код установки сменился: %q", codes)
+	}
+}

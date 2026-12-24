@@ -78,8 +78,13 @@ func New(cfg Config) (*App, error) {
 		return nil, err
 	}
 	if len(a.org.Load().Admins()) == 0 {
-		a.setupCode = strings.ToUpper(auth.NewRecoveryCodes()[0])
-		_ = os.WriteFile(filepath.Join(cfg.Data, "setup-code.txt"), []byte(a.setupCode+"\n"), 0o600)
+		// Код переживает перезапуски и обновления: администратор мог его уже записать.
+		file := filepath.Join(cfg.Data, "setup-code.txt")
+		b, _ := os.ReadFile(file)
+		if a.setupCode = strings.TrimSpace(string(b)); len(a.setupCode) < 11 {
+			a.setupCode = strings.ToUpper(auth.NewRecoveryCodes()[0])
+			_ = os.WriteFile(file, []byte(a.setupCode+"\n"), 0o600)
+		}
 	}
 	return a, nil
 }
