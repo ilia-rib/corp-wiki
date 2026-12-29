@@ -276,8 +276,10 @@ try {
   ok(await head.locator('.fb-rows input').count() === 0 && await head.getByRole('button', { name: 'Выгрузить в шаблон' }).count() === 0, 'разбирает список только администратор')
   await head.locator('.fb-main').first().click()
   ok(await head.locator('dialog').getByRole('button', { name: 'Изменить' }).count() === 0, 'чужое обращение сотрудник не правит')
+  await head.evaluate(() => { const raf = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = f => setTimeout(() => raf(f), 60) }) // медленный компьютер, человек печатает быстро
   await head.getByLabel('Комментарий').pressSequentially('Повторилось и у меня, @пет'); await head.locator('.mention-list').waitFor(); await shot(head, '31-feedback-mention')
-  await head.keyboard.press('Enter'); await head.getByLabel('Комментарий').pressSequentially('посмотрите'); await head.keyboard.press('Control+Enter'); await head.locator('.comment .mention').waitFor()
+  await head.keyboard.press('Enter'); await head.getByLabel('Комментарий').pressSequentially('посмотрите', { delay: 20 }); await head.keyboard.press('Control+Enter'); await head.locator('.comment .mention').waitFor()
+  ok((await head.locator('.comment p').innerText()) === 'Повторилось и у меня, @Петров Иван посмотрите', 'текст после упоминания печатается по порядку')
   await emp.reload(); await emp.locator('.bell .btn').click(); await emp.locator('.notice-mention').click(); await emp.locator('dialog .comment .mention').waitFor()
   ok(true, 'упомянутый получил уведомление и открыл обращение из него')
   await admin.goto(origin + '/feedback'); await admin.locator('.fb-rows').waitFor(); await admin.getByLabel('Выбрать «PDF не открывается»').check(); await admin.getByLabel('Выбрать «Сортировка в отчётах»').check(); await shot(admin, '32-feedback-admin')

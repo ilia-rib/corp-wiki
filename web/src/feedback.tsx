@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { ArchiveRestore, Check as CheckIcon, Copy, Download, FileText, MessageSquare, Pencil, Plus, Send, Trash2 } from 'lucide-react'
 import { api, ApiError, date, dateTime, plural, post, type Person } from './api'
 import { Avatar, Button, Check, Empty, errorText, Field, Loading, Modal, useUi } from './ui'
@@ -57,8 +58,8 @@ function CommentBox({ onSend }: { onSend: (text: string) => Promise<boolean> }) 
   }
   const choose = (p: Person) => {
     const end = at!.start + at!.q.length, next = `${text.slice(0, at!.start)}${p.name} ${text.slice(end).replace(/^ /, '')}`, caret = at!.start + p.name.length + 1
-    setText(next); setAt(null)
-    requestAnimationFrame(() => { ref.current?.focus(); ref.current?.setSelectionRange(caret, caret) })
+    flushSync(() => { setText(next); setAt(null) }) // курсор ставим сразу, иначе следующие буквы попадут не туда
+    ref.current?.focus(); ref.current?.setSelectionRange(caret, caret)
   }
   const send = async () => {
     if (!text.trim() || busy) return
