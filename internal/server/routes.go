@@ -91,6 +91,14 @@ func (a *App) Handler() http.Handler {
 	h("GET /api/notifications", member, (*Ctx).notifications)
 	h("POST /api/notifications/read", member, (*Ctx).readNotifications)
 
+	h("GET /api/feedback", member, (*Ctx).listFeedback)
+	h("POST /api/feedback", member, (*Ctx).createFeedback)
+	h("PUT /api/feedback/{id}", member, (*Ctx).updateFeedback)
+	h("POST /api/feedback/status", adminOnly, (*Ctx).feedbackStatus)
+	h("POST /api/feedback/delete", adminOnly, (*Ctx).deleteFeedback)
+	h("POST /api/feedback/{id}/comments", member, (*Ctx).commentFeedback)
+	h("DELETE /api/feedback-comments/{id}", member, (*Ctx).deleteFeedbackComment)
+
 	h("GET /api/reports", member, (*Ctx).report)
 	h("GET /api/reports/export", member, (*Ctx).exportReport)
 
@@ -104,6 +112,10 @@ func (a *App) Handler() http.Handler {
 
 	h("GET /api/settings", adminOnly, (*Ctx).getSettings)
 	h("PUT /api/settings", elevated, (*Ctx).putSettings)
+	h("GET /api/port", adminOnly, (*Ctx).getPort)
+	h("POST /api/port", elevated, (*Ctx).tryPort)
+	h("POST /api/port/confirm", adminOnly, (*Ctx).confirmPort)
+	h("POST /api/port/cancel", adminOnly, (*Ctx).cancelPort)
 	h("GET /api/backups", adminOnly, (*Ctx).listBackups)
 	h("POST /api/backups", elevated, (*Ctx).createBackup)
 	h("GET /api/backups/{name}", elevated, (*Ctx).downloadBackup)
@@ -159,7 +171,7 @@ func compressible(r *http.Request) bool {
 	}
 	p := r.URL.Path
 	if strings.HasPrefix(p, "/api/") {
-		return p == "/api/tree" || r.Method == "GET" && (p == "/api/users" || p == "/api/articles" || p == "/api/audit") ||
+		return p == "/api/tree" || r.Method == "GET" && (p == "/api/users" || p == "/api/articles" || p == "/api/audit" || p == "/api/feedback") ||
 			strings.HasPrefix(p, "/api/articles/") && strings.Count(p, "/") == 3 && r.Method == "GET"
 	}
 	switch path.Ext(p) {

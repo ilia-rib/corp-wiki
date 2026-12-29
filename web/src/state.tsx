@@ -73,6 +73,13 @@ export function AppProvider({ me, reloadMe, children, fallback }: { me: Me; relo
   const refreshPulse = useCallback(async () => {
     const p = await get<Pulse>('/api/pulse')
     setPulse(p)
+    if (p.moved_port) { // администратор сменил порт: дописываем черновик и переходим на новый адрес
+      if (leave.before && !(await leave.before())) return
+      const url = new URL(location.href)
+      url.port = String(p.moved_port)
+      location.replace(url)
+      return
+    }
     if (p.version !== seen.current) await reload()
   }, [reload])
   useEffect(() => {

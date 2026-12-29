@@ -37,6 +37,7 @@ type Config struct {
 	TrustProxy []netip.Prefix // от этих адресов принимаем X-Forwarded-For
 	Web        fs.FS
 	Log        *slog.Logger
+	Port       PortControl // nil, если порт сменить нельзя
 }
 
 type App struct {

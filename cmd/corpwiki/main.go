@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 	_ "time/tzdata" // часовые пояса внутри файла: в Windows и минимальных контейнерах их нет
@@ -46,6 +47,7 @@ const usage = `corp-wiki — корпоративная вики одним фа
   corp-wiki health               проверка, что сервер отвечает
   corp-wiki wait                 дождаться ответа сервера, не дольше минуты
   corp-wiki info                 адреса работающего сервера и код установки
+  corp-wiki port НОМЕР           сменить порт веб-интерфейса, если зайти в настройки нельзя; port reset вернёт исходный
   corp-wiki version
 
 Параметры ставятся после команды, каждый можно задать переменной окружения:
@@ -175,11 +177,18 @@ func run(cmd string, o options, rest []string) error {
 	case "info":
 		printInstalled(o)
 		return nil
+	case "port":
+		if len(rest) == 0 { // какой порт займёт сервер с этими параметрами: нужно установщику
+			c := chosen(o)
+			fmt.Println(portOf(*c.main()))
+			return nil
+		}
+		return setPort(o, rest[0])
 	case "version":
 		fmt.Println(version)
 		return nil
 	case "health":
-		return health(o)
+		return health(actual(o))
 	case "wait":
 		return waitReady(o)
 	case "restore":
@@ -281,10 +290,11 @@ func printInstalled(o options) {
 }
 
 // listen.json хранит адреса работающего сервера: службу могли поставить на другие порты, а установщик должен это знать.
-type listen struct{ HTTP, HTTPS, TLS, Hosts, PublicPort string }
+// Base — адрес веб-интерфейса из параметров запуска, если порт сменили в настройках.
+type listen struct{ HTTP, HTTPS, TLS, Hosts, PublicPort, Base string }
 
-func saveListen(o options) {
-	b, _ := json.Marshal(listen{o.http, o.https, o.tls, o.hosts, o.publicPort})
+func saveListen(o options, base string) {
+	b, _ := json.Marshal(listen{o.http, o.https, o.tls, o.hosts, o.publicPort, base})
 	_ = os.WriteFile(filepath.Join(o.data, "listen.json"), b, 0o600)
 }
 
@@ -345,6 +355,9 @@ func health(o options) error {
 	return nil
 }
 
+// hook отдаёт тестам управление портами.
+var hook func(*ports)
+
 func serve(ctx context.Context, o options) (err error) {
 	if err := os.MkdirAll(filepath.Join(o.data, "logs"), 0o700); err != nil {
 		return err
@@ -370,19 +383,24 @@ func serve(ctx context.Context, o options) (err error) {
 		}
 		trusted = append(trusted, p)
 	}
-	app, err := server.New(server.Config{Data: o.data, Version: version, Secure: o.tls != "off", TrustProxy: trusted, Web: web.FS(), Log: logger})
+	pc := &ports{log: logger}
+	if hook != nil {
+		hook(pc)
+	}
+	app, err := server.New(server.Config{Data: o.data, Version: version, Secure: o.tls != "off", TrustProxy: trusted, Web: web.FS(), Log: logger, Port: pc})
 	if err != nil {
 		return err
 	}
 	defer app.Close()
 	go app.Maintenance(ctx)
 
-	newServer := func(addr string, h http.Handler) *http.Server {
-		return &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Minute, WriteTimeout: 30 * time.Minute,
+	newServer := func(h http.Handler) *http.Server {
+		return &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Minute, WriteTimeout: 30 * time.Minute,
 			IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10, ErrorLog: log.New(io.Discard, "", 0)}
 	}
 	var servers []*http.Server
-	errs := make(chan error, 2)
+	errs := make(chan error, 4)
+	pc.errs = errs
 	switch o.tls {
 	case "auto", "files":
 		cfg := &tls.Config{MinVersion: tls.VersionTLS12}
@@ -403,38 +421,47 @@ func serve(ctx context.Context, o options) (err error) {
 				return &c, err
 			}
 		}
-		s := newServer(o.https, withCA(app.Handler(), ca))
+		s := newServer(withCA(pc.follow(app.Handler()), ca))
 		s.TLSConfig = cfg
-		servers = append(servers, s)
-		r := newServer(o.http, withCA(redirect(o), ca))
-		servers = append(servers, r)
-		l, err := net.Listen("tcp", o.https)
-		if err != nil {
-			return busyPort(err)
+		r := newServer(withCA(redirect(pc, o.publicPort), ca))
+		servers = append(servers, s, r)
+		pc.start = func(l net.Listener) net.Listener {
+			both := split(l)
+			go func() { pc.served(both, s.ServeTLS(side{both, both.tls}, "", "")) }()
+			go func() { _ = r.Serve(side{both, both.plain}) }()
+			return both
 		}
-		both := split(l)
-		go func() { errs <- s.ServeTLS(side{both, both.tls}, "", "") }()
-		go func() { _ = r.Serve(side{both, both.plain}) }()
 		if o.http != "" {
 			go func() {
 				// Порт 80 часто занят (например, IIS). Без перенаправления вики работает, поэтому это не повод останавливаться.
-				if err := r.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				l, err := net.Listen("tcp", o.http)
+				if err == nil {
+					err = r.Serve(l)
+				}
+				if err != nil && !errors.Is(err, http.ErrServerClosed) {
 					logger.Warn("перенаправление с HTTP не работает", "address", o.http, "error", err.Error())
 				}
 			}()
 		}
 	case "off", "proxy":
-		s := newServer(o.http, app.Handler())
+		s := newServer(pc.follow(app.Handler()))
 		servers = append(servers, s)
-		go func() { errs <- s.ListenAndServe() }()
+		pc.start = func(l net.Listener) net.Listener {
+			go func() { pc.served(l, s.Serve(l)) }()
+			return l
+		}
 	default:
 		return fmt.Errorf("неизвестный режим tls=%s", o.tls)
 	}
-	saveListen(o)
+	if err := pc.open(o); err != nil {
+		return busyPort(err)
+	}
+	defer pc.close()
+	saveListen(pc.o, pc.base)
 	logger.Info("запуск", "version", version, "data", o.data)
 	if service.Interactive() {
 		fmt.Println("corp-wiki", version, "запущена. Данные:", o.data)
-		printURLs(o)
+		printURLs(pc.o)
 		if o.tls == "off" {
 			fmt.Println("ВНИМАНИЕ: шифрование выключено, пароли идут по сети открытым текстом.")
 		}
@@ -478,26 +505,36 @@ func withCA(next http.Handler, ca []byte) http.Handler {
 	})
 }
 
-func redirect(o options) http.Handler {
-	port := o.publicPort
-	if port == "" {
-		_, port, _ = net.SplitHostPort(o.https)
-	}
+// redirect переводит с HTTP на HTTPS. Адрес, набранный без https:// прямо на порту вики, остаётся на том же порту.
+func redirect(pc *ports, public string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		host := r.Host
-		if h, _, err := net.SplitHostPort(host); err == nil {
-			host = h
+		s, here := pc.Status(), server.LocalPort(r.Context())
+		port := s.Port
+		if n, err := strconv.Atoi(public); err == nil {
+			port = n
+		} else if here == s.Trial && here != 0 {
+			port = here
 		}
-		host = strings.Trim(host, "[]")
-		if strings.ContainsAny(host, "/\\@") || host == "" {
-			http.Error(w, "bad host", 400)
-			return
-		}
-		if port != "443" {
-			host = net.JoinHostPort(host, port)
-		} else if strings.Contains(host, ":") {
+		redirectTo(w, r, "https", port)
+	})
+}
+
+func redirectTo(w http.ResponseWriter, r *http.Request, scheme string, port int) {
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.Trim(host, "[]")
+	if strings.ContainsAny(host, "/\\@") || host == "" {
+		http.Error(w, "bad host", 400)
+		return
+	}
+	if scheme == "https" && port == 443 || scheme == "http" && port == 80 {
+		if strings.Contains(host, ":") {
 			host = "[" + host + "]"
 		}
-		http.Redirect(w, r, "https://"+host+r.URL.RequestURI(), http.StatusTemporaryRedirect)
-	})
+	} else {
+		host = net.JoinHostPort(host, strconv.Itoa(port))
+	}
+	http.Redirect(w, r, scheme+"://"+host+r.URL.RequestURI(), http.StatusTemporaryRedirect)
 }

@@ -413,20 +413,20 @@ func (c *Ctx) deleteComment() error {
 // ---- уведомления ----
 
 func (c *Ctx) notifications() error {
-	rows, err := c.db.Query(`SELECT id,kind,coalesce(article_id,0),text,created_at,read_at IS NOT NULL FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 100`, c.U.ID)
+	rows, err := c.db.Query(`SELECT id,kind,coalesce(article_id,0),coalesce(feedback_id,0),text,created_at,read_at IS NOT NULL FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 100`, c.U.ID)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	out := []map[string]any{}
 	for rows.Next() {
-		var id, art, at int64
+		var id, art, fb, at int64
 		var kind, text string
 		var read bool
-		if err := rows.Scan(&id, &kind, &art, &text, &at, &read); err != nil {
+		if err := rows.Scan(&id, &kind, &art, &fb, &text, &at, &read); err != nil {
 			return err
 		}
-		out = append(out, map[string]any{"id": id, "kind": kind, "article_id": art, "text": text, "at": at, "read": read})
+		out = append(out, map[string]any{"id": id, "kind": kind, "article_id": art, "feedback_id": fb, "text": text, "at": at, "read": read})
 	}
 	return c.JSON(out)
 }

@@ -3,10 +3,11 @@ import { DatabaseBackup, Download, Save } from 'lucide-react'
 import { api, dateTime, download, post, size } from './api'
 import { Button, Check, Empty, Field, Loading, useUi } from './ui'
 import { useApp, useData } from './state'
+import { PortPanel } from './port'
 
 type S = Record<string, string> & { your_ip: string }
 
-export function SettingsPage() {
+export function SettingsPage({ checkPort }: { checkPort: boolean }) {
   const ui = useUi()
   const { reloadMe, me } = useApp()
   const { data, reload } = useData<S & { ai_key_set: boolean }>('/api/settings')
@@ -22,6 +23,7 @@ export function SettingsPage() {
       <Field label="Название организации" hint="Видно в шапке, на странице входа и в PDF">{text('org_name')}</Field>
       {flag('review_heads', 'Статьи руководителей проверяет вышестоящий руководитель')}
       <Field label="Предел размера файла, МБ">{text('max_upload_mb', { type: 'number', min: 1, max: 4096 })}</Field></section>
+    <PortPanel checking={checkPort} />
     <section className="panel"><h2>Безопасность</h2>
       <p className="hint">Для администратора двухфакторная защита включена всегда.</p>
       {flag('require_2fa_heads', 'Требовать 2FA от руководителей')}{flag('require_2fa_employees', 'Требовать 2FA от сотрудников')}

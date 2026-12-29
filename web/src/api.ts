@@ -14,7 +14,7 @@ export interface TreeArticle {
 /** unit_id 0 — глобальный тег. count — сколько доступных мне статей с ним опубликовано. */
 export interface Tag { id: number; name: string; unit_id: number; count: number; can_manage: boolean }
 export interface Tree { version: number; units: Unit[]; people: Person[]; articles: TreeArticle[]; tags: Tag[] }
-export interface Pulse { version: number; notifications: number; moderation?: number; errors?: number; elevated: boolean }
+export interface Pulse { version: number; notifications: number; moderation?: number; errors?: number; elevated: boolean; moved_port?: number }
 export interface Rule { subject: 'all' | 'own' | 'heads' | 'unit' | 'user'; id: number }
 export interface Access { read: Rule[]; export: Rule[] }
 export interface PersonRef { id: number; name: string; short: string; job_title: string; unit: string; active: boolean }

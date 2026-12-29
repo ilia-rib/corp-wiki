@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BarChart3, Bell, BookOpenText, ClipboardCheck, FilePen, LogOut, Menu as MenuIcon, Moon, ScrollText, Search, Settings, Star, Sun, Tags, Trash2, UserRound, Users } from 'lucide-react'
+import { BarChart3, Bell, BookOpenText, ClipboardCheck, FilePen, LogOut, Menu as MenuIcon, MessageSquareText, Moon, ScrollText, Search, Settings, Star, Sun, Tags, Trash2, UserRound, Users } from 'lucide-react'
 import '@fontsource-variable/inter/wght.css'
 import '@fontsource-variable/inter/wght-italic.css'
 import './styles.css'
@@ -19,6 +19,7 @@ const PeoplePage = lazy(() => import('./people').then(m => ({ default: m.PeopleP
 const ReportsPage = lazy(() => import('./reports').then(m => ({ default: m.ReportsPage })))
 const JournalPage = lazy(() => import('./journal').then(m => ({ default: m.JournalPage })))
 const SettingsPage = lazy(() => import('./settings').then(m => ({ default: m.SettingsPage })))
+const FeedbackPage = lazy(() => import('./feedback').then(m => ({ default: m.FeedbackPage })))
 const ProfilePage = lazy(() => import('./profile').then(m => ({ default: m.ProfilePage })))
 
 const tagsIn = (url: URL) => [...new Set((url.searchParams.get('tags') ?? '').split(',').map(Number).filter(n => Number.isInteger(n) && n > 0))]
@@ -41,12 +42,13 @@ function Routes() {
     case 'unread': return <Unread />
     case 'favorites': return <Favorites />
     case 'profile': return <ProfilePage />
+    case 'feedback': return <FeedbackPage open={Number(url.searchParams.get('id') ?? 0)} />
     case 'moderation': if (boss) return <Moderation />; break
     case 'trash': if (boss) return <Trash />; break
     case 'people': if (boss) return <PeoplePage key={url.search} unit={Number(url.searchParams.get('unit') ?? 0)} create={url.searchParams.has('new')} />; break
     case 'reports': if (boss) return <ReportsPage />; break
     case 'journal': if (admin) return <JournalPage />; break
-    case 'settings': if (admin) return <SettingsPage />; break
+    case 'settings': if (admin) return <SettingsPage checkPort={url.searchParams.get('port') === 'check'} />; break
   }
   return <div className="page"><h1>Страница не найдена</h1><p><Link to="/">На главную</Link></p></div>
 }
@@ -55,7 +57,7 @@ function Bell_() {
   const { pulse, refreshPulse } = useApp()
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
-  const { data, reload } = useData<{ id: number; kind: string; article_id: number; text: string; at: number; read: boolean }[]>(open ? '/api/notifications' : null)
+  const { data, reload } = useData<{ id: number; kind: string; article_id: number; feedback_id: number; text: string; at: number; read: boolean }[]>(open ? '/api/notifications' : null)
   useEffect(() => {
     if (!open) return
     const off = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false) }
@@ -68,7 +70,7 @@ function Bell_() {
     {open && <div className="popover">
       <header><strong>Уведомления</strong>{pulse.notifications > 0 && <button type="button" className="link" onClick={() => void read(0)}>Прочитать всё</button>}</header>
       {!data ? <Loading /> : data.length === 0 ? <p className="hint pad">Пока ничего нет</p> : data.map(x =>
-        <button type="button" key={x.id} className={`notice ${x.read ? '' : 'is-new'} notice-${x.kind}`} onClick={() => { setOpen(false); if (!x.read) void read(x.id); if (x.article_id) void go(x.kind === 'review' || x.kind === 'rejected' ? `/a/${x.article_id}?view=working` : `/a/${x.article_id}`) }}>
+        <button type="button" key={x.id} className={`notice ${x.read ? '' : 'is-new'} notice-${x.kind}`} onClick={() => { setOpen(false); if (!x.read) void read(x.id); if (x.feedback_id) void go(`/feedback?id=${x.feedback_id}`); else if (x.article_id) void go(x.kind === 'review' || x.kind === 'rejected' ? `/a/${x.article_id}?view=working` : `/a/${x.article_id}`) }}>
           <span>{x.text}</span><time>{ago(x.at)}</time></button>)}
     </div>}
   </div>
@@ -112,6 +114,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
       {item('/mine', <FilePen size={20} />, 'Мои')}
       {item('/favorites', <Star size={20} />, 'Избранное')}
       {item('/tags', <Tags size={20} />, 'Теги')}
+      {item('/feedback', <MessageSquareText size={20} />, 'Обратная связь')}
       {boss && me.perms.includes('moderate') && item('/moderation', <ClipboardCheck size={20} />, 'Модерация', pulse.moderation)}
       {boss && item('/people', <Users size={20} />, 'Люди')}
       {boss && me.perms.includes('reports') && item('/reports', <BarChart3 size={20} />, 'Отчёты')}

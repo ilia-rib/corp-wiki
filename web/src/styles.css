@@ -39,7 +39,7 @@ svg { flex: none }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
 
 /* Поля и кнопки */
-input:not([type='checkbox'], [type='file']), select, textarea { width: 100%; min-height: 35px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg) }
+input:not([type='checkbox'], [type='radio'], [type='file']), select, textarea { width: 100%; min-height: 35px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg) }
 input:not([type='checkbox']):hover, select:hover, textarea:hover { border-color: var(--muted) }
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent }
 textarea { resize: vertical; display: block }
@@ -92,7 +92,7 @@ input.code { font-family: var(--mono); letter-spacing: .08em; font-size: 16px }
 .no-tree .body { grid-column: 4 }
 .nav { background: var(--nav); display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 10px 6px; overflow-y: auto; scrollbar-width: none }
 .logo { display: grid; place-items: center; padding: 4px 0 10px }
-.nav-item { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 2px 6px; border-radius: 8px; color: var(--nav-text); font-size: 11px; line-height: 1.2 }
+.nav-item { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 2px 6px; border-radius: 8px; color: var(--nav-text); font-size: 11px; line-height: 1.2 }
 .nav-item:hover { color: #fff; background: rgb(255 255 255 / 7%); text-decoration: none }
 .nav-item.is-active { color: #fff; background: rgb(255 255 255 / 13%) }
 .nav-icon { position: relative; display: grid }
@@ -331,6 +331,18 @@ input.ed-title:not([type='checkbox']) { flex: 1; min-width: 0; border-color: tra
 .presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px } .presets button { border: 1px solid var(--line); border-radius: 8px; background: none; padding: 9px 12px; text-align: left } .presets button:hover { border-color: var(--accent) } .presets button[aria-pressed='true'] { background: var(--accent-soft); border-color: var(--accent) } .presets small { display: block; color: var(--muted) }
 .rules { display: grid; gap: 8px } .rules li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--line-soft) } .rules li button { border: 0; background: none; color: var(--muted); padding: 3px } .rules li button:hover { color: var(--bad) } .rules .add { display: flex; gap: 6px; align-items: center }
 .pick { display: grid; max-height: 46vh; overflow: auto } .pick button { width: 100%; border: 0; background: none; text-align: left; padding: 7px 10px; border-radius: 6px } .pick button:hover { background: var(--hover) } .pick small { display: block; color: var(--muted) }
+
+/* Обратная связь */
+.fb-tabs button { font-variant-numeric: tabular-nums }
+.fb-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--side) }
+.fb-rows > li { align-items: flex-start } .fb-rows > li > input { margin: 4px 2px 0 0; width: 16px; height: 16px; flex: none }
+.fb-main { flex: 1; min-width: 0; display: grid; gap: 4px; justify-items: start; border: 0; background: none; padding: 0; text-align: left } .fb-main:hover .fb-title { color: var(--accent) } .fb-main small { color: var(--muted); font-size: 12px } .fb-main small svg { vertical-align: -2px }
+.fb-marks { display: flex; flex-wrap: wrap; gap: 6px } .fb-must { background: var(--bad-soft); color: var(--bad) } .fb-should { background: var(--warn-soft); color: var(--warn) }
+.fb-title { font-weight: 600; overflow-wrap: anywhere } .fb-body { font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden }
+.fb-rows .is-done .fb-main { opacity: .6 } .fb-rows .is-done :is(.fb-title, .fb-body) { text-decoration: line-through }
+.fb-head { font-size: 17px; overflow-wrap: anywhere } .check .hint { display: block } .fb-text { font: 12px/1.55 var(--mono) }
+.mention { color: var(--accent-strong); font-weight: 560 }
+.mention-list { width: min(340px, 100%); padding: 5px; list-style: none; border: 1px solid var(--line); border-radius: 9px } .mention-list button { display: flex; gap: 9px; align-items: center; width: 100%; border: 0; border-radius: 6px; background: none; padding: 5px 8px; text-align: left } .mention-list small { display: block; color: var(--muted) } .mention-list [aria-selected='true'] button, .mention-list button:hover { background: var(--hover) }
 
 /* Вход */
 .gate { min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: var(--side) }

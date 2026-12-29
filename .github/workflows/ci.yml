@@ -34,6 +34,59 @@ jobs:
           go-version-file: go.mod
       - run: make test
 
+  # Смена порта и брандмауэр на Windows устроены иначе, чем на Linux.
+  test-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test -v ./cmd/...
+
+  # Обновление с прошлого выпуска: ставим его, затем новый поверх.
+  upgrade-linux:
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      OLD: https://github.com/${{ github.repository }}/releases/download/v1.1.1
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: corp-wiki
+          path: new
+      - run: |
+          mkdir old && curl -sfL "$OLD/corp-wiki-linux-amd64.tar.gz" | tar xz -C old
+          tar xzf new/corp-wiki-linux-amd64.tar.gz -C new
+          printf 'WIKI_DATA=/var/lib/corp-wiki\nWIKI_HTTP=:80\nWIKI_HTTPS=:8443\n' | sudo tee /etc/corp-wiki.env
+          sudo old/corp-wiki-linux-amd64/install.sh
+          code=$(sudo cat /var/lib/corp-wiki/setup-code.txt)
+          sudo new/corp-wiki-linux-amd64/install.sh
+          test "$(corp-wiki version)" = "$(new/corp-wiki-linux-amd64/corp-wiki version)"
+          test "$(sudo cat /var/lib/corp-wiki/setup-code.txt)" = "$code"
+          curl -sfk https://localhost:8443/api/health
+  upgrade-windows:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: corp-wiki
+          path: new
+      - shell: pwsh
+        run: |
+          curl.exe -sfL -o old.zip "https://github.com/${{ github.repository }}/releases/download/v1.1.1/corp-wiki-windows-amd64.zip"
+          Expand-Archive old.zip old; Expand-Archive new/corp-wiki-windows-amd64.zip new
+          $exe = "$env:ProgramFiles\CorpWiki\corp-wiki.exe"; $file = "$env:ProgramData\CorpWiki\setup-code.txt"
+          cmd /c "old\corp-wiki-windows-amd64\install.cmd < nul"
+          if ($LASTEXITCODE -or (& $exe version) -ne 'v1.1.1') { throw 'прошлая версия не установилась' }
+          $code = Get-Content $file
+          cmd /c "new\corp-wiki-windows-amd64\install.cmd < nul"
+          if ($LASTEXITCODE -or (& $exe version) -eq 'v1.1.1') { throw 'не обновилось' }
+          if ((Get-Content $file) -ne $code) { throw 'данные не сохранились' }
+          curl.exe -sfk https://localhost/api/health
+          if ($LASTEXITCODE) { throw 'не отвечает' }
+
   e2e:
     runs-on: ubuntu-latest
     steps:
@@ -70,6 +123,17 @@ jobs:
           sudo corp-wiki-linux-amd64/install.sh
           curl -sfk https://localhost:8443/api/health
           test "$(sudo find /var/lib/corp-wiki/backups -name '*.zip' | wc -l)" -ge 1
+      - name: Порт из настроек переживает обновление
+        run: |
+          sudo -u corp-wiki corp-wiki port -data /var/lib/corp-wiki 9443
+          sudo corp-wiki-linux-amd64/install.sh | tee out.txt
+          grep -q ':9443' out.txt
+          curl -sfk https://localhost:9443/api/health
+          ! curl -sfk --max-time 3 https://localhost:8443/api/health
+          test "$(curl -s -o /dev/null -w '%{redirect_url}' http://localhost/tags)" = https://localhost:9443/tags
+          sudo -u corp-wiki corp-wiki port -data /var/lib/corp-wiki reset
+          sudo corp-wiki-linux-amd64/install.sh
+          curl -sfk https://localhost:8443/api/health
 
   install-windows:
     needs: build
@@ -148,6 +212,12 @@ jobs:
           & $exe wait -data $data -http :80 -https :443
           Check ($code -eq 1 -and $LASTEXITCODE -eq 0) 'после неудачной замены работает прежняя версия'
 
+          & $exe port -data $data 9443
+          $out = (cmd /c "corp-wiki-windows-amd64\install.cmd < nul" | Out-String); $code = $LASTEXITCODE; $out
+          Check ($code -eq 0 -and $out -match 'https://localhost:9443') 'порт из настроек пережил обновление'
+          curl.exe -sfk https://localhost:9443/api/health
+          Check ($LASTEXITCODE -eq 0) 'вики отвечает на выбранном порту'
+
           & $exe uninstall
           & $exe install -data $data -http :8080 -https :8443
           $out = (cmd /c "corp-wiki-windows-amd64\install.cmd < nul" | Out-String); $code = $LASTEXITCODE; $out
@@ -162,7 +232,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, test, e2e, install-linux, install-windows]
+    needs: [build, test, test-windows, e2e, install-linux, install-windows, upgrade-linux, upgrade-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write

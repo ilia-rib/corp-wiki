@@ -52,7 +52,8 @@ UMask=0077
 [Install]
 WantedBy=multi-user.target
 UNIT
-port=$(. /etc/corp-wiki.env; if [ "${WIKI_TLS:-auto}" = off ] || [ "${WIKI_TLS:-auto}" = proxy ]; then echo "${WIKI_HTTP##*:}"; else echo "${WIKI_HTTPS##*:}"; fi)
+# Порт с учётом выбранного в настройках вики.
+port=$(set -a; . /etc/corp-wiki.env; /usr/local/bin/corp-wiki port)
 busy=$(ss -Hltnp "sport = :$port" 2>/dev/null | grep -v '"corp-wiki"' || true)
 if [ -n "$busy" ]; then
   echo "Порт $port уже занят другой программой:"

@@ -709,6 +709,11 @@ func (c *Ctx) pulse() error {
 		return err
 	}
 	out := map[string]any{"version": c.version.Load(), "notifications": notif, "elevated": c.Sess.Elevated > c.ts()}
+	if c.cfg.Port != nil {
+		if p := c.cfg.Port.Moved(LocalPort(c.R.Context())); p != 0 {
+			out["moved_port"] = p
+		}
+	}
 	if c.U.Role != org.Employee {
 		q, err := c.queue()
 		if err != nil {
