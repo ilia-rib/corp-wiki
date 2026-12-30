@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { MonitorSmartphone, ShieldCheck } from 'lucide-react'
 import { ago, api, permName, post, roleName } from './api'
 import { Button, Field, Loading, Modal, useUi } from './ui'
-import { useApp, useData } from './state'
+import { Link, useApp, useData } from './state'
 import { PasswordForm, TotpSetup } from './login'
 
 interface Sess { id: number; created_at: number; last_seen: number; ip: string; user_agent: string; current: boolean }
@@ -23,7 +23,8 @@ export function ProfilePage() {
     <section className="panel"><h2>Двухфакторная защита</h2>
       <p>{me.totp ? <><ShieldCheck size={15} /> Включена: при входе нужен код из приложения.</> : 'Выключена. С ней украденного пароля недостаточно для входа.'}</p>
       {!me.totp && <Button kind="primary" onClick={() => setTotp(true)}>Включить</Button>}
-      {me.totp && !me.totp_required && <Button onClick={() => setOff({ password: '', code: '' })}>Выключить</Button>}</section>
+      {me.totp && !me.totp_required && <Button onClick={() => setOff({ password: '', code: '' })}>Выключить</Button>}
+      {me.totp && me.totp_required && <p className="hint">{me.role === 'admin' ? <>Обязательна для администраторов. Чтобы выключить, сначала снимите требование: <Link to="/settings">Настройки → Безопасность</Link>.</> : 'Обязательна для вашей роли.'}</p>}</section>
     <section className="panel"><h2>Пароль</h2><PasswordForm me={me} onDone={() => { ui.toast('Пароль изменён, другие сеансы завершены'); void reload() }} /></section>
     <section className="panel"><h2>Активные сеансы</h2>{!data ? <Loading /> : <ul className="plain">{data.map(s => <li key={s.id}><MonitorSmartphone size={16} /><span className="grow">{browser(s.user_agent)} <span className="muted">{s.ip}, {s.current ? 'этот сеанс' : ago(s.last_seen)}</span></span>{!s.current && <Button onClick={() => void ui.run(async () => { await api('DELETE', `/api/me/sessions/${s.id}`); await reload() }, 'Сеанс завершён')}>Завершить</Button>}</li>)}</ul>}</section>
     {totp && <Modal title="Двухфакторная защита" onClose={() => { setTotp(false); void reloadMe() }}><TotpSetup onDone={() => { setTotp(false); void reloadMe() }} /></Modal>}

@@ -231,7 +231,8 @@ func addFile(z *zip.Writer, path, name string) error {
 
 // Значения по умолчанию перечисляют и сами допустимые ключи.
 var settings = map[string]string{
-	"org_name": "Корпоративная вики", "review_heads": "1", "require_2fa_heads": "0", "require_2fa_employees": "0",
+	"org_name": "Корпоративная вики", "review_heads": "1", "require_2fa_admin": "1", "require_2fa_heads": "0", "require_2fa_employees": "0",
+	"simple_passwords_heads": "0", "simple_passwords_employees": "0",
 	"admin_networks": "", "max_upload_mb": "100", "auto_backup": "1", "backup_keep": "7",
 	"ai_enabled": "0", "ai_kind": "openai", "ai_url": "", "ai_model": "",
 }

@@ -122,7 +122,7 @@ func (c *Ctx) requireElevated() error {
 
 // pending: что пользователь обязан сделать до начала работы.
 func (c *Ctx) pending() string {
-	if c.U.MustChange {
+	if c.U.MustChange || c.U.SimplePass && !c.simplePasswords(c.U.Role) {
 		return "password"
 	}
 	if c.totpRequired(c.U.Role) && !c.U.TOTP {
@@ -134,11 +134,34 @@ func (c *Ctx) pending() string {
 func (a *App) totpRequired(role string) bool {
 	switch role {
 	case org.Admin:
-		return true
+		return a.db.Setting("require_2fa_admin", "1") == "1"
 	case org.Head:
 		return a.db.Setting("require_2fa_heads", "0") == "1"
 	}
 	return a.db.Setting("require_2fa_employees", "0") == "1"
+}
+
+// simplePasswords: можно ли роли пользоваться паролем вроде «123». Администратору нельзя никогда.
+func (a *App) simplePasswords(role string) bool {
+	switch role {
+	case org.Admin:
+		return false
+	case org.Head:
+		return a.db.Setting("simple_passwords_heads", "0") == "1"
+	}
+	return a.db.Setting("simple_passwords_employees", "0") == "1"
+}
+
+// checkPassword проверяет новый пароль. simple: он слабый, но роли это разрешено.
+func (a *App) checkPassword(role, login, password string) (simple bool, err error) {
+	err = auth.ValidatePassword(role, login, password)
+	if err == nil {
+		return false, nil
+	}
+	if a.simplePasswords(role) && strings.TrimSpace(password) != "" && len(password) <= 512 {
+		return true, nil
+	}
+	return false, bad("%s", err)
 }
 
 func parseNetworks(s string) ([]netip.Prefix, error) {
@@ -503,7 +526,7 @@ func (c *Ctx) me() error {
 		"id": u.ID, "login": u.Login, "name": u.FullName(), "short": u.ShortName(), "role": u.Role, "unit_id": u.UnitID,
 		"unit_path": c.Org.UnitPath(u.UnitID), "job_title": u.JobTitle, "email": u.Email, "phone": u.Phone,
 		"perms": permsOf(u), "totp": u.TOTP, "totp_required": c.totpRequired(u.Role), "pending": c.pending(),
-		"min_password": auth.MinLength(u.Role), "elevated": c.Sess.Elevated > c.ts(),
+		"min_password": auth.MinLength(u.Role), "simple_password": c.simplePasswords(u.Role), "must_change": u.MustChange, "elevated": c.Sess.Elevated > c.ts(),
 		"org_name": c.db.Setting("org_name", "Корпоративная вики"), "version": c.cfg.Version,
 		"ai": c.db.Setting("ai_enabled", "0") == "1",
 	})
@@ -539,12 +562,13 @@ func (c *Ctx) changePassword() error {
 	if in.Old == in.New {
 		return bad("Новый пароль совпадает со старым")
 	}
-	if err := auth.ValidatePassword(c.U.Role, c.U.Login, in.New); err != nil {
-		return bad("%s", err)
+	simple, err := c.checkPassword(c.U.Role, c.U.Login, in.New)
+	if err != nil {
+		return err
 	}
 	hash := auth.HashPassword(in.New)
-	err := c.db.Tx(func(tx *sql.Tx) error {
-		if _, err := tx.Exec(`UPDATE users SET password_hash=?,must_change_password=0 WHERE id=?`, hash, c.U.ID); err != nil {
+	err = c.db.Tx(func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`UPDATE users SET password_hash=?,must_change_password=0,simple_password=? WHERE id=?`, hash, simple, c.U.ID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(`DELETE FROM sessions WHERE user_id=? AND id<>?`, c.U.ID, c.Sess.ID); err != nil {
@@ -563,7 +587,7 @@ func (c *Ctx) totpStart() error {
 	if c.U.TOTP {
 		return conflict("Двухфакторная защита уже включена")
 	}
-	if c.U.MustChange {
+	if c.pending() == "password" {
 		return forbidden("Сначала смените временный пароль")
 	}
 	secret := auth.NewTOTPSecret()
@@ -701,7 +725,7 @@ func (a *App) ResetAdmin(login string) (string, error) {
 						return err
 					}
 				}
-				if _, err := tx.Exec(`UPDATE users SET password_hash=? WHERE id=?`, auth.HashPassword(pass), u.ID); err != nil {
+				if _, err := tx.Exec(`UPDATE users SET password_hash=?,simple_password=0 WHERE id=?`, auth.HashPassword(pass), u.ID); err != nil {
 					return err
 				}
 				if _, err := tx.Exec(`DELETE FROM login_throttle`); err != nil {

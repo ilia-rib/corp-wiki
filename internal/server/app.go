@@ -118,7 +118,7 @@ func (a *App) reloadOrg() error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	ur, err := a.db.Query(`SELECT id,login,role,coalesce(unit_id,0),last_name,first_name,middle_name,job_title,email,phone,perms,active,totp_enabled,must_change_password,coalesce(last_login_at,0),created_at,read_baseline FROM users`)
+	ur, err := a.db.Query(`SELECT id,login,role,coalesce(unit_id,0),last_name,first_name,middle_name,job_title,email,phone,perms,active,totp_enabled,must_change_password,simple_password,coalesce(last_login_at,0),created_at,read_baseline FROM users`)
 	if err != nil {
 		return err
 	}
@@ -126,7 +126,7 @@ func (a *App) reloadOrg() error {
 	for ur.Next() {
 		u := &org.User{}
 		var perms string
-		if err := ur.Scan(&u.ID, &u.Login, &u.Role, &u.UnitID, &u.Last, &u.First, &u.Middle, &u.JobTitle, &u.Email, &u.Phone, &perms, &u.Active, &u.TOTP, &u.MustChange, &u.LastLogin, &u.CreatedAt, &u.Baseline); err != nil {
+		if err := ur.Scan(&u.ID, &u.Login, &u.Role, &u.UnitID, &u.Last, &u.First, &u.Middle, &u.JobTitle, &u.Email, &u.Phone, &perms, &u.Active, &u.TOTP, &u.MustChange, &u.SimplePass, &u.LastLogin, &u.CreatedAt, &u.Baseline); err != nil {
 			return err
 		}
 		u.Perms = org.ParsePerms(perms)

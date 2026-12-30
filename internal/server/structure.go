@@ -350,10 +350,11 @@ func (c *Ctx) createUser() error {
 	if err != nil {
 		return err
 	}
+	simple := false
 	if in.Password == "" {
 		in.Password = auth.GeneratePassword()
-	} else if err := auth.ValidatePassword(in.Role, login, in.Password); err != nil {
-		return bad("%s", err)
+	} else if simple, err = c.checkPassword(in.Role, login, in.Password); err != nil {
+		return err
 	}
 	for _, u := range c.Org.Users {
 		if u.Login == login {
@@ -364,8 +365,8 @@ func (c *Ctx) createUser() error {
 	var id int64
 	err = c.db.Tx(func(tx *sql.Tx) error {
 		now := c.ts()
-		r, err := tx.Exec(`INSERT INTO users(login,password_hash,role,unit_id,last_name,first_name,middle_name,job_title,email,phone,perms,created_by,created_at,read_baseline) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			login, hash, in.Role, null(in.UnitID), in.Last, in.First, in.Middle, in.JobTitle, in.Email, in.Phone, perms, c.U.ID, now, now)
+		r, err := tx.Exec(`INSERT INTO users(login,password_hash,role,unit_id,last_name,first_name,middle_name,job_title,email,phone,perms,created_by,created_at,read_baseline,simple_password) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			login, hash, in.Role, null(in.UnitID), in.Last, in.First, in.Middle, in.JobTitle, in.Email, in.Phone, perms, c.U.ID, now, now, simple)
 		if err != nil {
 			if strings.Contains(err.Error(), "UNIQUE") {
 				return conflict("Логин «%s» уже занят", login)
@@ -486,14 +487,15 @@ func (c *Ctx) resetPassword() error {
 	if err := c.Body(&in); err != nil {
 		return err
 	}
+	simple := false
 	if in.Password == "" {
 		in.Password = auth.GeneratePassword()
-	} else if err := auth.ValidatePassword(t.Role, t.Login, in.Password); err != nil {
-		return bad("%s", err)
+	} else if simple, err = c.checkPassword(t.Role, t.Login, in.Password); err != nil {
+		return err
 	}
 	hash := auth.HashPassword(in.Password)
 	err = c.db.Tx(func(tx *sql.Tx) error {
-		if _, err := tx.Exec(`UPDATE users SET password_hash=?,must_change_password=1 WHERE id=?`, hash, t.ID); err != nil {
+		if _, err := tx.Exec(`UPDATE users SET password_hash=?,must_change_password=1,simple_password=? WHERE id=?`, hash, simple, t.ID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(`DELETE FROM sessions WHERE user_id=?`, t.ID); err != nil {

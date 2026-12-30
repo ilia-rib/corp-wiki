@@ -145,7 +145,8 @@ func (a *App) wrap(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "same-origin")
-		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		// Не same-origin: «Орбита» открывает статьи в одном окне и должна находить его по имени «corp-wiki».
+		h.Set("Cross-Origin-Opener-Policy", "unsafe-none")
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
 		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 		sw := &statusWriter{ResponseWriter: w, status: 200}

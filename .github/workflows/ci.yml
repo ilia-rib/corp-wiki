@@ -49,7 +49,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     env:
-      OLD: https://github.com/${{ github.repository }}/releases/download/v1.1.1
+      OLD: https://github.com/${{ github.repository }}/releases/download/v1.2.0
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -75,14 +75,14 @@ jobs:
           path: new
       - shell: pwsh
         run: |
-          curl.exe -sfL -o old.zip "https://github.com/${{ github.repository }}/releases/download/v1.1.1/corp-wiki-windows-amd64.zip"
+          curl.exe -sfL -o old.zip "https://github.com/${{ github.repository }}/releases/download/v1.2.0/corp-wiki-windows-amd64.zip"
           Expand-Archive old.zip old; Expand-Archive new/corp-wiki-windows-amd64.zip new
           $exe = "$env:ProgramFiles\CorpWiki\corp-wiki.exe"; $file = "$env:ProgramData\CorpWiki\setup-code.txt"
           cmd /c "old\corp-wiki-windows-amd64\install.cmd < nul"
-          if ($LASTEXITCODE -or (& $exe version) -ne 'v1.1.1') { throw 'прошлая версия не установилась' }
+          if ($LASTEXITCODE -or (& $exe version) -ne 'v1.2.0') { throw 'прошлая версия не установилась' }
           $code = Get-Content $file
           cmd /c "new\corp-wiki-windows-amd64\install.cmd < nul"
-          if ($LASTEXITCODE -or (& $exe version) -eq 'v1.1.1') { throw 'не обновилось' }
+          if ($LASTEXITCODE -or (& $exe version) -eq 'v1.2.0') { throw 'не обновилось' }
           if ((Get-Content $file) -ne $code) { throw 'данные не сохранились' }
           curl.exe -sfk https://localhost/api/health
           if ($LASTEXITCODE) { throw 'не отвечает' }

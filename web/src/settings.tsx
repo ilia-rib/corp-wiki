@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { DatabaseBackup, Download, Save } from 'lucide-react'
 import { api, dateTime, download, post, size } from './api'
 import { Button, Check, Empty, Field, Loading, useUi } from './ui'
-import { useApp, useData } from './state'
+import { Link, useApp, useData } from './state'
 import { PortPanel } from './port'
 
 type S = Record<string, string> & { your_ip: string }
@@ -25,8 +25,12 @@ export function SettingsPage({ checkPort }: { checkPort: boolean }) {
       <Field label="Предел размера файла, МБ">{text('max_upload_mb', { type: 'number', min: 1, max: 4096 })}</Field></section>
     <PortPanel checking={checkPort} />
     <section className="panel"><h2>Безопасность</h2>
-      <p className="hint">Для администратора двухфакторная защита включена всегда.</p>
-      {flag('require_2fa_heads', 'Требовать 2FA от руководителей')}{flag('require_2fa_employees', 'Требовать 2FA от сотрудников')}
+      <h3>Двухфакторная защита</h3>
+      {flag('require_2fa_admin', 'Требовать 2FA от администраторов')}{flag('require_2fa_heads', 'Требовать 2FA от руководителей')}{flag('require_2fa_employees', 'Требовать 2FA от сотрудников')}
+      {f.require_2fa_admin !== '1' && <p className="warn-text">Без 2FA одного пароля администратора хватит, чтобы получить доступ ко всей вики.{data.require_2fa_admin !== '1' && me.totp && <> У вас она пока включена, выключить её можно <Link to="/profile">в профиле</Link>.</>}</p>}
+      <h3>Простые пароли</h3>
+      {flag('simple_passwords_employees', 'Разрешить сотрудникам простые пароли, например 123')}{flag('simple_passwords_heads', 'Разрешить руководителям простые пароли')}
+      {f.simple_passwords_employees === '1' || f.simple_passwords_heads === '1' ? <p className="warn-text">Простой пароль легко подобрать, и под чужим именем сможет войти любой в сети. Если снять разрешение, система попросит заменить такие пароли.</p> : <p className="hint">Для администраторов пароль всегда строгий.</p>}
       <Field label="Откуда может входить администратор" hint={`Адреса или сети через запятую, например 192.168.1.10, 10.0.5.0/24. Пусто — отовсюду. Ваш адрес сейчас: ${data.your_ip}`}>{text('admin_networks')}</Field></section>
     <section className="panel"><h2>Помощник ИИ</h2>
       <p className="hint">Необязательно. Подходит локальная модель (Ollama, LM Studio, vLLM) или облачная. Кнопка помощника появится в редакторе.</p>

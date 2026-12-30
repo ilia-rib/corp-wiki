@@ -347,16 +347,48 @@ try {
   const errs = await must(admin, 'GET', '/api/errors')
   ok(errs.length === 0, `в журнале ошибок пусто${errs.length ? ': ' + errs.map(e => e.message).join('; ') : ''}`)
 
+  console.log('Простые пароли и вход администратора без кода')
+  await emp.goto(origin + '/profile'); await emp.getByText('Не короче 10 символов').waitFor()
+  await admin.goto(origin + '/settings'); await admin.getByLabel('Разрешить сотрудникам простые пароли').check(); await admin.getByLabel('Требовать 2FA от администраторов').uncheck()
+  await admin.getByRole('button', { name: 'Сохранить', exact: true }).click(); await admin.getByText('У вас она пока включена').waitFor(); await shot(admin, '38-security')
+  const setPass = async (page, old, next) => { await page.getByLabel('Текущий пароль').fill(old); await page.getByLabel('Новый пароль', { exact: false }).first().fill(next); await page.getByLabel('Новый пароль ещё раз').fill(next); await page.getByRole('button', { name: 'Сменить пароль' }).click() }
+  await emp.reload(); await emp.getByText('Подойдёт любой, даже короткий').waitFor(); await setPass(emp, 'Синий-Трактор-81', '1'); await emp.getByText('Пароль изменён').waitFor()
+  const easy = await open('простой пароль'); await login(easy, 'petrov.i', '1')
+  ok(true, 'сотрудник сменил пароль на «1» и вошёл с ним')
+  await admin.getByRole('link', { name: 'в профиле' }).click(); await admin.getByRole('button', { name: 'Выключить', exact: true }).click()
+  await admin.locator('dialog').getByLabel('Пароль').fill(adminPass); await admin.locator('dialog').getByLabel('Код из приложения').fill(totp(secrets.admin, 1)); await admin.locator('dialog').getByRole('button', { name: 'Выключить' }).click(); await admin.getByText('Выключена. С ней').waitFor()
+  const free = await open('админ без кода'); await login(free, 's.orlov', adminPass)
+  ok(true, 'администратор отключил 2FA и вошёл по одному паролю')
+  await admin.goto(origin + '/settings'); await admin.getByLabel('Разрешить сотрудникам простые пароли').uncheck(); await admin.getByRole('button', { name: 'Сохранить', exact: true }).click(); await admin.getByText('Настройки сохранены').waitFor()
+  await easy.goto(origin); await easy.getByText('Ваш пароль слишком простой').waitFor(); await shot(easy, '39-simple-off'); await setPass(easy, '1', 'Синий-Трактор-82'); await easy.locator('.app').waitFor()
+  ok(true, 'разрешение снято: простой пароль потребовали заменить')
+
+  console.log('Ссылки из «Орбиты»')
+  // Так открывает статьи «Орбита» 1.8.0: по имени окна, с другого адреса.
+  const orbita = createServer((q, r) => { r.setHeader('content-type', 'text/html; charset=utf-8'); r.end(`<a class="wiki-link" target="corp-wiki" referrerpolicy="no-referrer" href="${origin}/a/${id}">первая</a> <a class="wiki-link" target="corp-wiki" referrerpolicy="no-referrer" href="${origin}/a/${second}">вторая</a>
+    <script>document.addEventListener('click', e => { const a = e.target.closest('a.wiki-link'); if (!a) return; const w = window.open(a.href, 'corp-wiki'); if (!w) return; e.preventDefault(); try { w.focus() } catch {} })</script>`) }).listen(18091, '127.0.0.1')
+  const second = (await must(easy, 'GET', '/api/tree')).articles.find(a => a.id !== id).id
+  try {
+    const orb = await easy.context().newPage(); await orb.goto('http://127.0.0.1:18091')
+    const [wiki] = await Promise.all([easy.context().waitForEvent('page'), orb.getByText('первая').click()])
+    await wiki.waitForURL(`${origin}/a/${id}`); await wiki.locator('.md').waitFor(); const count = easy.context().pages().length
+    await orb.getByText('вторая').click(); await wiki.waitForURL(`${origin}/a/${second}`); await wiki.locator('.md').waitFor()
+    // Человек походил по вики и обновил страницу: окно остаётся тем же.
+    await wiki.getByRole('link', { name: 'Мои' }).click(); await wiki.waitForURL(origin + '/mine'); await wiki.reload(); await wiki.locator('.page h1').waitFor()
+    await orb.getByText('первая').click(); await wiki.waitForURL(`${origin}/a/${id}`); await wiki.locator('.md').waitFor()
+    ok(easy.context().pages().length === count, 'статьи по ссылкам открываются в одном окне вики')
+  } finally { orbita.close(); orbita.closeAllConnections() }
+
   console.log('Смена порта')
   const moved = 'https://localhost:18444'
   const change = async port => { await admin.goto((await admin.evaluate(() => location.origin)) + '/settings'); await admin.getByLabel('Порт', { exact: false }).first().fill(String(port)); await admin.getByRole('button', { name: 'Сменить порт' }).click() }
   await change(18080); await admin.getByRole('button', { name: 'Проверить новый адрес' }).click(); await admin.getByText('Порт 18080 вики уже использует').waitFor()
   ok(true, 'занятый порт не принимается')
-  await emp.goto(origin + '/mine')
+  await easy.goto(origin + '/mine')
   await change(18444); await shot(admin, '36-port'); await admin.getByRole('button', { name: 'Проверить новый адрес' }).click()
   await admin.waitForURL(moved + '/settings'); await admin.getByText('Прежний адрес с портом 18443').waitFor(); await shot(admin, '37-port-done')
   ok(true, 'вики переехала на новый порт, вход сохранился')
-  await emp.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await emp.waitForURL(moved + '/mine'); await emp.locator('.page h1').waitFor()
+  await easy.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await easy.waitForURL(moved + '/mine'); await easy.locator('.page h1').waitFor()
   ok(true, 'открытая вкладка сотрудника сама перешла на новый адрес')
   await head.goto('http://localhost:18080/tags'); ok(head.url() === moved + '/tags', 'адрес без https ведёт на новый порт')
   await head.goto(origin + '/tags'); ok(head.url() === moved + '/tags', 'прежний адрес переводит на новый')

@@ -2,7 +2,7 @@ export type Role = 'admin' | 'head' | 'employee'
 export interface Me {
   id: number; login: string; name: string; short: string; role: Role; unit_id: number; unit_path: string; job_title: string
   email: string; phone: string; perms: string[]; totp: boolean; totp_required: boolean; pending: '' | 'password' | 'totp'
-  min_password: number; elevated: boolean; org_name: string; version: string; ai: boolean
+  min_password: number; simple_password: boolean; must_change: boolean; elevated: boolean; org_name: string; version: string; ai: boolean
 }
 export interface Unit { id: number; parent_id: number; kind: string; name: string; description: string; position: number }
 export interface Person { id: number; name: string; short: string; role: Role; unit_id: number; job_title: string; active: boolean }

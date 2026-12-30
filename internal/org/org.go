@@ -46,6 +46,7 @@ type User struct {
 	Phone      string
 	Perms      map[string]bool
 	Active     bool
+	SimplePass bool // пароль слабый, принят по разрешению администратора
 	TOTP       bool
 	MustChange bool
 	LastLogin  int64

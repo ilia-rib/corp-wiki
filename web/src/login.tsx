@@ -73,7 +73,7 @@ export function PasswordForm({ me, onDone }: { me: Me; onDone: () => void }) {
   return <form onSubmit={e => void s.submit(e)}>
     <input type="text" autoComplete="username" value={me.login} readOnly hidden />
     <Field label="Текущий пароль"><input type="password" autoComplete="current-password" value={f.old} onChange={e => setF({ ...f, old: e.target.value })} /></Field>
-    <Field label="Новый пароль" hint={`Не короче ${me.min_password} символов, минимум ${me.role === 'employee' ? 'два вида' : 'три вида'}: строчные, заглавные, цифры, знаки`}><input type="password" autoComplete="new-password" value={f.new} onChange={e => setF({ ...f, new: e.target.value })} /></Field>
+    <Field label="Новый пароль" hint={me.simple_password ? 'Подойдёт любой, даже короткий. Чем он проще, тем легче войти под вашим именем' : `Не короче ${me.min_password} символов, минимум ${me.role === 'employee' ? 'два вида' : 'три вида'}: строчные, заглавные, цифры, знаки`}><input type="password" autoComplete="new-password" value={f.new} onChange={e => setF({ ...f, new: e.target.value })} /></Field>
     <Field label="Новый пароль ещё раз"><input type="password" autoComplete="new-password" value={f.repeat} onChange={e => setF({ ...f, repeat: e.target.value })} /></Field>
     {f.repeat && f.repeat !== f.new && <p className="error">Пароли не совпадают</p>}
     {s.error && <p className="error" role="alert">{s.error}</p>}
@@ -115,7 +115,7 @@ export function TotpSetup({ onDone }: { onDone: () => void }) {
 export function Pending({ me, onDone, onLogout }: { me: Me; onDone: () => void; onLogout: () => void }) {
   const [step] = useState(me.pending)
   return <Shell title={step === 'password' ? 'Придумайте свой пароль' : 'Двухфакторная защита'}
-    sub={step === 'password' ? <><KeyRound size={14} /> Временный пароль знает тот, кто его выдал. Замените его, чтобы войти.</> : <><ShieldCheck size={14} /> Для роли «{me.role === 'admin' ? 'администратор' : me.role === 'head' ? 'руководитель' : 'сотрудник'}» она обязательна.</>}>
+    sub={step === 'password' ? <><KeyRound size={14} /> {me.must_change ? 'Временный пароль знает тот, кто его выдал. Замените его, чтобы войти.' : 'Ваш пароль слишком простой, для вашей роли такие больше не разрешены. Замените его, чтобы войти.'}</> : <><ShieldCheck size={14} /> Для роли «{me.role === 'admin' ? 'администратор' : me.role === 'head' ? 'руководитель' : 'сотрудник'}» она обязательна.</>}>
     {step === 'password' ? <PasswordForm me={me} onDone={onDone} /> : <TotpSetup onDone={onDone} />}
     <Button kind="ghost" onClick={onLogout}>Выйти</Button>
   </Shell>
